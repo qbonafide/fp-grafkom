@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rumah Tongkonan</title>
+  <style>
+    :root {
+      --ink: #1c1512;
+      --paper: #f4ead9;
+      --red: #a8322a;
+      --gold: #d9a441;
+      --panel: rgba(24, 18, 14, 0.82);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #0e0b09;
+      color: var(--paper);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    #app { position: fixed; inset: 0; }
+    #app canvas { display: block; width: 100%; height: 100%; }
+
+    /* ---------- Loading ---------- */
+    #loader {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      gap: 14px;
+      justify-items: center;
+      background: radial-gradient(circle at 50% 40%, #2a1f18, #0e0b09 70%);
+      z-index: 50;
+      transition: opacity 0.6s ease;
+    }
+    #loader.hidden { opacity: 0; pointer-events: none; }
+    #loader .spinner {
+      width: 46px;
+      height: 46px;
+      border: 3px solid rgba(244, 234, 217, 0.18);
+      border-top-color: var(--gold);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loader p {
+      margin: 0;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      font-size: 11px;
+      color: rgba(244, 234, 217, 0.72);
+    }
+
+    /* ---------- Control panel ---------- */
+    #panel {
+      position: fixed;
+      top: 22px;
+      right: 22px;
+      z-index: 10;
+      width: 262px;
+      padding: 16px 16px 14px;
+      background: var(--panel);
+      border: 1px solid rgba(217, 164, 65, 0.22);
+      border-radius: 12px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      font-size: 12px;
+      user-select: none;
+    }
+    #panel.collapsed .panel-body { display: none; }
+    #panel header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      cursor: pointer;
+    }
+    #panel header h2 {
+      margin: 0;
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--gold);
+      font-weight: 600;
+    }
+    #panel header button {
+      all: unset;
+      cursor: pointer;
+      color: rgba(244, 234, 217, 0.65);
+      font-size: 14px;
+      line-height: 1;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 0;
+    }
+    .row + .row { border-top: 1px solid rgba(244, 234, 217, 0.07); }
+    .row label { color: rgba(244, 234, 217, 0.82); }
+    .row .value {
+      font-variant-numeric: tabular-nums;
+      color: rgba(244, 234, 217, 0.55);
+      font-size: 11px;
+      min-width: 34px;
+      text-align: right;
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 3px;
+      background: rgba(244, 234, 217, 0.18);
+      border-radius: 2px;
+      outline: none;
+      margin: 8px 0 4px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--gold);
+      border: 2px solid #2a1f18;
+      cursor: pointer;
+    }
+    .slider-block { padding: 8px 0 4px; }
+    .slider-block + .slider-block { border-top: 1px solid rgba(244, 234, 217, 0.07); }
+    .slider-block .slider-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+
+    /* Switch — elemen <label> agar seluruh track bisa diklik untuk toggle */
+    .switch {
+      position: relative;
+      display: block;
+      width: 34px;
+      height: 18px;
+      flex: none;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+      margin: 0;
+      pointer-events: none;
+    }
+    .switch > span {
+      position: absolute;
+      inset: 0;
+      background: rgba(244, 234, 217, 0.18);
+      border-radius: 20px;
+      transition: background 0.2s ease;
+      cursor: pointer;
+    }
+    .switch > span::before {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #f4ead9;
+      transition: transform 0.2s ease;
+    }
+    .switch input:checked + span { background: var(--red); }
+    .switch input:checked + span::before { transform: translateX(16px); }
+    .switch input:focus-visible + span {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    .btn-row { display: flex; gap: 8px; margin-top: 12px; }
+    .btn-row button {
+      flex: 1;
+      padding: 8px 6px;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      color: var(--paper);
+      background: rgba(168, 50, 42, 0.18);
+      border: 1px solid rgba(168, 50, 42, 0.55);
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.18s ease;
+    }
+    .btn-row button:hover { background: rgba(168, 50, 42, 0.38); }
+    .btn-row button:active { transform: translateY(1px); }
+    .btn-row button.ghost {
+      background: rgba(244, 234, 217, 0.05);
+      border-color: rgba(244, 234, 217, 0.2);
+    }
+
+    /* ---------- Info strip ---------- */
+    #hint {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      color: rgba(244, 234, 217, 0.45);
+      display: flex;
+      gap: 16px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #hint kbd {
+      font-family: inherit;
+      color: rgba(244, 234, 217, 0.75);
+      border: 1px solid rgba(244, 234, 217, 0.2);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 10px;
+    }
+
+    @media (max-width: 720px) {
+      #panel { width: 210px; top: auto; bottom: 52px; right: 12px; }
+      #hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="loader">
+    <div class="spinner"></div>
+    <p>Building the tongkonan…</p>
+  </div>
+
+  <aside id="panel">
+    <header id="panel-toggle">
+      <h2>Controls</h2>
+      <button type="button" aria-label="Collapse panel">–</button>
+    </header>
+    <div class="panel-body">
+      <div class="row">
+        <label for="ctl-shadow">Shadows</label>
+        <label class="switch">
+          <input type="checkbox" id="ctl-shadow" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="row">
+        <label for="ctl-rotate">Auto rotate</label>
+        <label class="switch">
+          <input type="checkbox" id="ctl-rotate" />
+          <span></span>
+        </label>
+      </div>
+
+      <div class="slider-block">
+        <div class="slider-head">
+          <label for="ctl-sun">Sun direction</label>
+          <span class="value" id="val-sun">45°</span>
+        </div>
+        <input type="range" id="ctl-sun" min="0" max="360" step="1" value="45" />
+      </div>
+
+      <div class="btn-row">
+        <button type="button" id="btn-reset">Reset camera</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="hint">
+    <span><kbd>drag</kbd> orbit</span>
+    <span><kbd>scroll</kbd> zoom</span>
+    <span><kbd>right click</kbd> pan</span>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

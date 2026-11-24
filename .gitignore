@@ -1,0 +1,16 @@
+# Dependensi & hasil build
+node_modules/
+dist/
+
+# Alat kerja internal (tidak bagian dari aplikasi)
+dev/
+screenshots/
+dev.log
+
+# Bahan pengerjaan tugas (laporan & catatan, tidak untuk dipublikasi)
+laporan/
+to-do.md
+NOTES.md
+
+# Indexer lokal
+.codegraph/
