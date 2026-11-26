@@ -214,7 +214,7 @@ dan dapat dilihat lewat `dev/reference-viewer.html`.
 
 ### Foto referensi
 
-Foto di folder `Referensi/Foto/` dipakai sebagai acuan visual bentuk, proporsi, warna, dan
+Foto di folder `reference/` dipakai sebagai acuan visual bentuk, proporsi, warna, dan
 motif ukiran. Semua geometri dan tekstur pada hasil akhir dibuat sendiri secara prosedural.
 
 ### Catatan
