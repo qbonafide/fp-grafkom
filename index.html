@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Rumah Tongkonan</title>
+  <link rel="icon" href="data:," />
   <style>
     :root {
       --ink: #1c1512;
@@ -204,6 +205,23 @@
       border-color: rgba(244, 234, 217, 0.2);
     }
 
+    /* Tombol segmen (preset waktu & kamera) */
+    .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+    .seg.seg-2 { grid-template-columns: repeat(2, 1fr); }
+    .seg button {
+      padding: 6px 4px;
+      font-size: 11px;
+      color: var(--paper);
+      background: rgba(244, 234, 217, 0.05);
+      border: 1px solid rgba(244, 234, 217, 0.18);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+    .seg button:hover { background: rgba(217, 164, 65, 0.18); }
+    .seg button.active { background: rgba(168, 50, 42, 0.45); border-color: rgba(217, 164, 65, 0.6); }
+    [hidden] { display: none !important; }
+
     /* ---------- Info strip ---------- */
     #hint {
       position: fixed;
@@ -268,7 +286,25 @@
           <label for="ctl-sun">Sun direction</label>
           <span class="value" id="val-sun">45°</span>
         </div>
-        <input type="range" id="ctl-sun" min="0" max="360" step="1" value="45" />
+        <input type="range" id="ctl-sun" min="0" max="360" step="1" value="282" />
+      </div>
+
+      <div class="slider-block time-block">
+        <div class="slider-head"><label>Waktu</label></div>
+        <div class="seg seg-2">
+          <button type="button" data-time="pagi">Pagi</button>
+          <button type="button" data-time="malam">Malam</button>
+        </div>
+      </div>
+
+      <div class="slider-block">
+        <div class="slider-head"><label>Kamera</label></div>
+        <div class="seg seg-2">
+          <button type="button" data-view="hero">Referensi</button>
+          <button type="button" data-view="tanduk">Tanduk</button>
+          <button type="button" data-view="ukiran">Ukiran</button>
+          <button type="button" data-view="drone">Drone</button>
+        </div>
       </div>
 
       <div class="btn-row">

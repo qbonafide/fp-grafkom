@@ -1,19 +1,24 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const KEEP_ATTRIBUTES = ['position', 'normal', 'uv'];
+const KEEP_ATTRIBUTES = ['position', 'normal', 'uv', 'uv1', 'color', 'endGrain'];
 
+/**
+ * Samakan set atribut semua geometri agar bisa digabung: atribut yang tidak
+ * ada diisi nilai netral (uv1 = salinan uv, color = putih, endGrain = 0).
+ */
 function normalizeGeometry(geo) {
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
 
   for (const name of Object.keys(g.attributes)) {
     if (!KEEP_ATTRIBUTES.includes(name)) g.deleteAttribute(name);
   }
+  const count = g.attributes.position.count;
   if (!g.attributes.normal) g.computeVertexNormals();
-  if (!g.attributes.uv) {
-    const count = g.attributes.position.count;
-    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
-  }
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+  if (!g.attributes.uv1) g.setAttribute('uv1', g.attributes.uv.clone());
+  if (!g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  if (!g.attributes.endGrain) g.setAttribute('endGrain', new THREE.BufferAttribute(new Float32Array(count), 1));
   return g;
 }
 
