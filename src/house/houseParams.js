@@ -53,8 +53,8 @@ export const DEFAULT_HOUSE = {
   },
 
   openings: {
-    // Side door opens onto the stair landing
-    door: { width: 0.8, height: 1.5, sill: 0.28 },
+    // Side door opens onto the stair landing (sized so the player fits through)
+    door: { width: 0.95, height: 1.72, sill: 0.16 },
     window: { width: 0.72, height: 0.74, sill: 0.95 },
     front: [-1.4, 1.4], // window centers (x) on the front wall
     back: [0],

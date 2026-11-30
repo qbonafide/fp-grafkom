@@ -17,6 +17,7 @@ import { getPBRMaterials } from './house/pbrMaterials.js';
 import { createStreet } from './village/street.js';
 import { houseColliders } from './village/layout.js';
 import { HOUSES, STREET } from './village/plan.js';
+import { createInteriors } from './village/interiors.js';
 import { ThirdPerson } from './player/thirdPerson.js';
 
 // Startup timings (window.__tongkonan.timings)
@@ -81,7 +82,11 @@ if (!STUDIO) {
   // spawn on the street, facing the main house
   player = new ThirdPerson({ scene, camera, controls, spawn: new THREE.Vector3(0, 0, STREET.z + 1), heading: Math.PI });
   const hc = HOUSES.map(houseColliders);
-  player.setColliders({ boxes: hc.flatMap((c) => c.boxes), floors: hc.flatMap((c) => c.floors) });
+  player.setColliders({
+    boxes: hc.flatMap((c) => c.boxes),
+    floors: hc.flatMap((c) => c.floors),
+    rooms: hc.flatMap((c) => c.rooms),
+  });
   player.character.traverse((o) => o.isMesh && environment.setupMaterials(o));
   player.enable();
 }
@@ -109,12 +114,19 @@ function populateVillage() {
   }, 0);
 }
 
+// --- Furnished interiors: shown for the nearest house, with one shared lamp ---
+const interiors = createInteriors({
+  scene,
+  getHouse: (i) => (HOUSES[i].main ? tongkonan : village?.lods[i].levels.find((l) => l.object.userData.interior)?.object),
+});
+
 // --- Night lamp: warm interior glow + light at the side door ---
 const lamp = new THREE.PointLight(0xffa65a, 0, 7, 2);
 lamp.position.set(-3.6, 4.3, -1.35);
 scene.add(lamp);
 function applyNight(T) {
   const night = !!T?.night;
+  interiors.setNight(night);
   lamp.intensity = night ? 5 : 0;
   scene.traverse((o) => {
     if (o.isMesh && o.material?.name === 'interior') {
@@ -251,7 +263,8 @@ function animate() {
   wind.uTime.value += dt;
   player?.update(dt);
   controls.update();
-  player?.afterControls();
+  player?.afterControls(dt);
+  interiors.update(dt, player?.active ? player.pos : camera.position, player);
   environment.update(dt);
   aoCamera.position.copy(camera.position);
   aoCamera.quaternion.copy(camera.quaternion);
@@ -297,4 +310,4 @@ window.addEventListener('beforeunload', () => {
 
 // Debug handle (also used by dev/shoot.mjs)
 mark('mainJsEnd');
-window.__tongkonan = { timings, scene, camera, renderer, controls, tongkonan, environment, setView, rebuild, composer, gtao, bloom, village, vegetation, setQuality, player, setMode };
+window.__tongkonan = { timings, scene, camera, renderer, controls, tongkonan, environment, setView, rebuild, composer, gtao, bloom, village, vegetation, setQuality, player, setMode, interiors };

@@ -20,6 +20,9 @@ export const CAMERA = {
     drone: { position: [-32, 26, 44], target: [0, 4, 15], fov: 40 },
     jalan: { position: [-36, 1.7, 15], target: [0, 4.5, 15], fov: 50 },
     kampung: { position: [-62, 34, 66], target: [0, 2, 15], fov: 42 },
+    // inside the main house
+    kamar: { position: [0, 5.15, 0.35], target: [0, 4.35, 3.4], fov: 68 },
+    ruang: { position: [0.6, 5.2, -4.5], target: [0.15, 4.5, -1.5], fov: 68 },
     front: { position: [0, 8, 44], target: [0, 8.6, 0], fov: 32 },
     side: { position: [-48, 8.2, 0], target: [0, 8.4, 0], fov: 32 },
     back: { position: [9, 8, -42], target: [0, 8.4, 0], fov: 32 },

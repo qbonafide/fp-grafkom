@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CAMERA } from '../params.js';
 import { createCharacter, animateCharacter } from './character.js';
 import { groundHeight, FLAT } from '../village/terrain.js';
 import { onPaving, PAVE_LIFT } from '../village/street.js';
@@ -16,6 +17,13 @@ const RADIUS = 0.26; // body radius for collisions
 const HEIGHT = 1.7;
 const STEP = 0.38; // max step height without jumping
 const EYE = 1.45; // camera target height above the feet
+const MAX_MOVE = 0.12; // longest move per collision step (thin walls stay solid)
+const CAM_PAD = 0.2; // camera distance kept from walls
+const CAM_MIN = 0.15; // never reaches the target (the view direction would be lost)
+
+// Orbit limits outdoors and indoors (indoors: closer, and may look up at the roof)
+const CAM_OUT = { minDistance: 2.2, maxDistance: 14, maxPolarAngle: Math.PI * 0.49 };
+const CAM_IN = { minDistance: 1, maxDistance: 3.6, maxPolarAngle: Math.PI * 0.64 };
 
 const KEYMAP = {
   KeyW: 'f', ArrowUp: 'f',
@@ -44,6 +52,36 @@ function floorHeight(f, x, z) {
   if (Math.abs(lx) > f.hx || Math.abs(lz) > f.hz) return null;
   const t = (lz + f.hz) / (2 * f.hz);
   return f.h0 + (f.h1 - f.h0) * t;
+}
+
+/**
+ * Where segment p -> q enters box b grown by pad, as a fraction 0..1 (slab
+ * test in the box's local space). Returns 1 on a miss or when p is inside b;
+ * when p is only inside the padding, the padding is ignored.
+ */
+function segmentHit(b, p, q, pad) {
+  const [px, pz] = toLocal(b, p.x, p.z);
+  const [qx, qz] = toLocal(b, q.x, q.z);
+  let t0 = -Infinity;
+  let t1 = Infinity;
+  const slabs = [
+    [px, qx - px, -b.hx - pad, b.hx + pad],
+    [p.y, q.y - p.y, b.bottom - pad, b.top + pad],
+    [pz, qz - pz, -b.hz - pad, b.hz + pad],
+  ];
+  for (const [o, d, lo, hi] of slabs) {
+    if (Math.abs(d) < 1e-9) {
+      if (o < lo || o > hi) return 1;
+      continue;
+    }
+    const a = (lo - o) / d;
+    const c = (hi - o) / d;
+    t0 = Math.max(t0, Math.min(a, c));
+    t1 = Math.min(t1, Math.max(a, c));
+  }
+  if (t0 > t1 || t1 < 0) return 1;
+  if (t0 < 0) return pad > 0 ? segmentHit(b, p, q, 0) : 1;
+  return Math.min(1, t0);
 }
 
 /** Push circle (x, z, r) out of a rotated box. */
@@ -101,6 +139,9 @@ export class ThirdPerson {
     this.grounded = true;
     this.boxes = [];
     this.circles = [];
+    this.rooms = [];
+    this.room = null; // room the player is in, null outdoors
+    this.camDist = null; // current camera distance, limited by walls
     this.keys = {};
     this.active = false;
     this.time = 0;
@@ -111,7 +152,8 @@ export class ThirdPerson {
     window.addEventListener('blur', () => (this.keys = {}));
   }
 
-  setColliders({ boxes = this.boxes, circles = this.circles, floors = this.floors } = {}) {
+  setColliders({ boxes = this.boxes, circles = this.circles, floors = this.floors, rooms = this.rooms } = {}) {
+    this.rooms = rooms;
     this.boxes = boxes;
     this.circles = circles;
     this.floors = floors;
@@ -147,9 +189,7 @@ export class ThirdPerson {
     const c = this.controls;
     c.enablePan = false;
     c.autoRotate = false;
-    c.minDistance = 2.2;
-    c.maxDistance = 14;
-    c.maxPolarAngle = Math.PI * 0.49;
+    Object.assign(c, this.room ? CAM_IN : CAM_OUT);
     this.camera.fov = 55;
     this.camera.updateProjectionMatrix();
     this.placeCameraBehind();
@@ -161,8 +201,9 @@ export class ThirdPerson {
     this.character.visible = false;
     const c = this.controls;
     c.enablePan = true;
-    c.minDistance = 2.5;
-    c.maxDistance = 160;
+    c.minDistance = CAMERA.minDistance;
+    c.maxDistance = CAMERA.maxDistance;
+    c.maxPolarAngle = CAMERA.maxPolarAngle;
   }
 
   placeCameraBehind(dist = 6, height = 2.4) {
@@ -171,7 +212,28 @@ export class ThirdPerson {
     this.controls.target.copy(t);
     this.camera.position.set(t.x - Math.sin(this.heading) * dist, t.y + height - EYE * 0.3, t.z - Math.cos(this.heading) * dist);
     this.wantDist = null;
+    this.camDist = null;
     this.controls.update();
+  }
+
+  /** Switch the camera limits when entering or leaving a house. */
+  updateRoom() {
+    const { x, y, z } = this.pos;
+    const inside = (r) => {
+      if (y < r.bottom || y > r.top) return false;
+      const [lx, lz] = toLocal(r, x, z);
+      return Math.abs(lx) < r.hx && Math.abs(lz) < r.hz;
+    };
+    const room = this.rooms.find(inside) ?? null;
+    if (room === this.room) return;
+    if (room) {
+      this.outdoorDist = this.wantDist;
+      this.wantDist = Math.min(this.wantDist ?? 3, 3);
+    } else {
+      this.wantDist = this.outdoorDist ?? this.wantDist;
+    }
+    this.room = room;
+    Object.assign(this.controls, room ? CAM_IN : CAM_OUT);
   }
 
   respawn() {
@@ -179,6 +241,8 @@ export class ThirdPerson {
     this.pos.y = groundAt(this.pos.x, this.pos.z);
     this.vel.set(0, 0, 0);
     this.heading = this.spawn.heading;
+    this.room = null;
+    Object.assign(this.controls, CAM_OUT);
     this.placeCameraBehind();
   }
 
@@ -215,14 +279,27 @@ export class ThirdPerson {
     this.vel.y -= GRAVITY * dt;
 
     const prev = this.pos.clone();
-    this.pos.x += this.vel.x * dt;
-    this.pos.z += this.vel.z * dt;
-
-    // collide with building boxes overlapping the body height, and tree trunks
-    for (const b of this.boxes) {
-      if (this.pos.y >= b.top || this.pos.y + HEIGHT <= b.bottom) continue;
-      resolveBox(this.pos, b, RADIUS);
+    // move in small steps, colliding with boxes that overlap the body height
+    const moveSteps = Math.max(1, Math.ceil((Math.hypot(this.vel.x, this.vel.z) * dt) / MAX_MOVE));
+    const from = new THREE.Vector3();
+    const to = new THREE.Vector3();
+    for (let i = 0; i < moveSteps; i++) {
+      from.copy(this.pos);
+      this.pos.x += (this.vel.x * dt) / moveSteps;
+      this.pos.z += (this.vel.z * dt) / moveSteps;
+      for (const b of this.boxes) {
+        if (!b.body || this.pos.y >= b.top || this.pos.y + HEIGHT <= b.bottom) continue;
+        resolveBox(this.pos, b, RADIUS);
+      }
+      // being pushed out of one box must never carry the player across a wall
+      to.copy(this.pos);
+      from.y = to.y = this.pos.y + HEIGHT / 2;
+      if (this.boxes.some((b) => b.cam && b.body && segmentHit(b, from, to, 0) < 1)) {
+        this.pos.x = from.x;
+        this.pos.z = from.z;
+      }
     }
+    // tree trunks
     for (const c of this.circles) {
       const dx = this.pos.x - c.x;
       const dz = this.pos.z - c.z;
@@ -261,6 +338,8 @@ export class ThirdPerson {
       this.grounded = false;
     }
 
+    this.updateRoom();
+
     // turn toward the movement direction
     const hv = Math.hypot(this.vel.x, this.vel.z);
     if (hv > 0.3) {
@@ -274,9 +353,11 @@ export class ThirdPerson {
     animateCharacter(this.character, dt, hv, !this.grounded, this.time);
 
     // move the camera along with the character
-    const delta = new THREE.Vector3().subVectors(this.pos, prev);
-    this.camera.position.add(delta);
-    this.controls.target.set(this.pos.x, this.pos.y + EYE, this.pos.z);
+    // (indoors the target stays below the ceiling, e.g. when jumping on furniture)
+    const eyeMax = this.room ? this.room.ceiling - CAM_PAD - 0.05 : Infinity;
+    const target = new THREE.Vector3(this.pos.x, Math.min(this.pos.y + EYE, eyeMax), this.pos.z);
+    this.camera.position.add(target).sub(this.controls.target);
+    this.controls.target.copy(target);
     // restore the player's chosen camera distance
     if (this.wantDist) {
       const dir = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
@@ -284,30 +365,21 @@ export class ThirdPerson {
     }
   }
 
-  /** After controls.update(): keep the camera above ground and out of houses. */
-  afterControls() {
+  /** After controls.update(): keep the camera above ground and out of walls. */
+  afterControls(dt) {
     if (!this.active) return;
     const cam = this.camera.position;
     const tgt = this.controls.target;
     this.wantDist = cam.distanceTo(tgt);
-    const big = this.boxes.filter((b) => b.hx * b.hz > 3);
-    const P = new THREE.Vector3();
-    const steps = 28;
     let safe = 1;
-    for (let i = 3; i <= steps; i++) {
-      const t = i / steps;
-      P.lerpVectors(tgt, cam, t);
-      const hit = big.some((b) => {
-        if (P.y < b.bottom - 0.2 || P.y > b.top + 0.35) return false;
-        const [lx, lz] = toLocal(b, P.x, P.z);
-        return Math.abs(lx) < b.hx + 0.3 && Math.abs(lz) < b.hz + 0.3;
-      });
-      if (hit) {
-        safe = (i - 1) / steps;
-        break;
-      }
-    }
-    if (safe < 1) cam.lerpVectors(tgt, cam, Math.max(0.12, safe));
+    for (const b of this.boxes) if (b.cam) safe = Math.min(safe, segmentHit(b, tgt, cam, CAM_PAD));
+    // pull in at once, ease back out
+    const allowed = this.wantDist * safe;
+    const from = this.camDist ?? allowed;
+    this.camDist = Math.max(CAM_MIN, Math.min(allowed, from + (allowed - from) * (1 - Math.exp(-5 * dt))));
+    if (this.camDist < this.wantDist - 1e-4) cam.lerpVectors(tgt, cam, this.camDist / this.wantDist);
+    // squeezed against a wall: do not render the inside of the character's head
+    this.character.visible = this.camDist > 0.6;
     const minY = groundHeight(cam.x, cam.z) + 0.35;
     if (cam.y < minY) cam.y = minY;
   }

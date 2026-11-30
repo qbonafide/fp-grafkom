@@ -8,14 +8,14 @@ import { PANEL, PANEL_ATLAS, BAND } from '../../textures/passura.js';
  * z outward) and then rotated into place.
  */
 
-const WALLS = {
+export const WALLS = {
   front: { rotY: 0, sgn: 1 },
   back: { rotY: Math.PI, sgn: -1 },
   right: { rotY: Math.PI / 2, sgn: -1 },
   left: { rotY: -Math.PI / 2, sgn: 1 },
 };
 
-function wallGroup(name, P) {
+export function wallGroup(name, P) {
   const { halfLength: hl, halfWidth: hw } = P.derived;
   const g = new THREE.Group();
   g.name = `wall_${name}`;
@@ -28,7 +28,7 @@ function wallGroup(name, P) {
 }
 
 /** Openings per wall in local x. */
-function openingsFor(name, P) {
+export function openingsFor(name, P) {
   const O = P.openings;
   const { floorY } = P.body;
   const sgn = WALLS[name].sgn;
@@ -103,11 +103,16 @@ function addOpeningTrim(g, o, P, mats) {
     pivot.add(leaf);
     g.add(pivot);
   } else {
-    // door opens inward
+    // door opens inward; kept out of the merge so it can swing (village/interiors.js)
     const pivot = new THREE.Group();
+    pivot.name = 'doorPivot';
     pivot.position.set(o.x - w / 2, yc, -t);
-    pivot.rotation.y = 1.05;
     pivot.add(box(w - 0.02, h - 0.02, 0.06, mats.door, w / 2, 0, -0.03));
+    for (const z of [0.008, -0.068]) {
+      for (const k of [-0.36, 0, 0.36]) pivot.add(box(w - 0.1, 0.09, 0.02, mats.door, w / 2, k * h, z));
+      pivot.add(box(0.035, 0.16, 0.04, mats.door, w - 0.11, -0.14, z * 1.3 + 0.008));
+    }
+    if (!P.low) for (const part of pivot.children) part.userData.noMerge = true;
     g.add(pivot);
   }
 }
@@ -204,7 +209,7 @@ function panelGeometry(w, h, cell, rotate) {
 }
 
 /** Subtract openings (+frames) from a cell. */
-function subtractOpenings(rect, openings) {
+export function subtractOpenings(rect, openings) {
   let pieces = [rect];
   for (const o of openings) {
     const fw = 0.12;
@@ -407,6 +412,7 @@ export function createBody(P, mats, underside) {
   const inner = new THREE.Mesh(new THREE.BoxGeometry((hw - t) * 2 - 0.02, ih, (hl - t) * 2 - 0.02), mats.interior);
   inner.position.set(0, floorY + ih / 2 + 0.005, 0);
   inner.name = 'interior';
+  inner.userData.noMerge = !P.low; // swapped for the furnished interior up close
   g.add(inner);
 
   return g;

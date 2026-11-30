@@ -8,6 +8,7 @@ import { createSubstructure } from './parts/substructure.js';
 import { createStair } from './parts/stair.js';
 import { createTulakSomba } from './parts/tulakSomba.js';
 import { createFrontOrnaments } from './parts/kabongo.js';
+import { createInterior } from './parts/interior.js';
 import { shadowed, resetTint, detail } from './util.js';
 import { mergeStaticMeshes } from '../geometry/merge.js';
 
@@ -48,11 +49,22 @@ export function buildHouse(overrides = {}) {
   // merge per building: one mesh per material
   mergeStaticMeshes(root);
 
+  // furnished interior: merged on its own so it can be toggled
+  const interior = P.low ? null : createInterior(P, underside);
+  if (interior) root.add(interior);
+
   // scale last, after all parts are fitted
   root.scale.setScalar(P.scale ?? 1);
 
   detail.low = false;
   root.userData = { params: P, surface, parts: { roof, body, substructure, stair, tulakSomba, ornaments } };
+  if (interior) {
+    Object.assign(root.userData, {
+      interior,
+      dark: body.getObjectByName('interior'),
+      door: body.getObjectByName('doorPivot'),
+    });
+  }
   return root;
 }
 
