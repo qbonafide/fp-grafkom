@@ -221,3 +221,13 @@ motif ukiran. Semua geometri dan tekstur pada hasil akhir dibuat sendiri secara 
 
 Seluruh model akhir dibangun dari kode. Tidak ada `GLTFLoader` atau aset eksternal apa pun
 di dalam `src/`.
+
+
+ANOTHER REFERNCE:
+
+- <div class="sketchfab-embed-wrapper"> <iframe title="Rumah Tongkonan (Toraja)" frameborder="0" allowfullscreen mozallowfullscreen="true" webkitallowfullscreen="true" allow="autoplay; fullscreen; xr-spatial-tracking" xr-spatial-tracking execution-while-out-of-viewport execution-while-not-rendered web-share src="https://sketchfab.com/models/583cec1e58d443b9920fc13414d5049a/embed"> </iframe> <p style="font-size: 13px; font-weight: normal; margin: 5px; color: #4A4A4A;"> <a href="https://sketchfab.com/3d-models/rumah-tongkonan-toraja-583cec1e58d443b9920fc13414d5049a" target="_blank" rel="nofollow" style="font-weight: bold; color: #1CAAD9;"> Rumah Tongkonan (Toraja) </a> by <a href="https://sketchfab.com/damaz" target="_blank" rel="nofollow" style="font-weight: bold; color: #1CAAD9;"> damaz </a> on <a href="https://sketchfab.com" target="_blank" rel="nofollow" style="font-weight: bold; color: #1CAAD9;">Sketchfab</a></p></div>
+
+<div class="sketchfab-embed-wrapper"> <iframe title="Tongkonan Tana Toraja" frameborder="0" allowfullscreen mozallowfullscreen="true" webkitallowfullscreen="true" allow="autoplay; fullscreen; xr-spatial-tracking" xr-spatial-tracking execution-while-out-of-viewport execution-while-not-rendered web-share src="https://sketchfab.com/models/414e7d9ff4054e42b909064fc6c3a351/embed"> </iframe> <p style="font-size: 13px; font-weight: normal; margin: 5px; color: #4A4A4A;"> <a href="https://sketchfab.com/3d-models/tongkonan-tana-toraja-414e7d9ff4054e42b909064fc6c3a351" target="_blank" rel="nofollow" style="font-weight: bold; color: #1CAAD9;"> Tongkonan Tana Toraja </a> by <a href="https://sketchfab.com/imanboer" target="_blank" rel="nofollow" style="font-weight: bold; color: #1CAAD9;"> imanboer </a> on <a href="https://sketchfab.com" target="_blank" rel="nofollow" style="font-weight: bold; color: #1CAAD9;">Sketchfab</a></p></div>
+
+
+

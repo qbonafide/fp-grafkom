@@ -1,44 +1,55 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CAMERA, ENV, ROOF } from './params.js';
-import { buildTongkonan, disposeTongkonan } from './buildTongkonan.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { CAMERA } from './params.js';
+import { buildHouse, disposeHouse } from './house/buildHouse.js';
 import { createEnvironment } from './parts/environment.js';
 import { setupUI } from './ui.js';
-import { getMaterials, disposeMaterials } from './materials.js';
+import { setTextureRenderer } from './textures/pbr.js';
+import { buildVillage } from './village/layout.js';
+import { createVegetation, wind, AO_SKIP_LAYER } from './village/vegetation.js';
+import { createProps } from './village/props.js';
+import { getPBRMaterials } from './house/pbrMaterials.js';
+import { createStreet } from './village/street.js';
+import { houseColliders } from './village/layout.js';
+import { HOUSES, STREET } from './village/plan.js';
+import { createInteriors } from './village/interiors.js';
+import { ThirdPerson } from './player/thirdPerson.js';
 
-// ---------------------------------------------------------------------------
-// Renderer
-// ---------------------------------------------------------------------------
+// Startup timings (window.__tongkonan.timings)
+const T0 = performance.now();
+const timings = {};
+const mark = (k) => (timings[k] = Math.round(performance.now() - T0));
+
+// --- Renderer ---
 const container = document.getElementById('app');
 
-const renderer = new THREE.WebGLRenderer({
-  antialias: true,
-  powerPreference: 'high-performance',
-});
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-// three r187 menghapus PCFSoftShadowMap; PCFShadowMap tetap memberi tepi lunak
-// saat dikombinasikan dengan shadow.radius di bawah.
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap; // soft edges via shadow.radius
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; // applied by OutputPass
 container.appendChild(renderer.domElement);
+setTextureRenderer(renderer); // procedural textures are baked on the GPU
 
-// ---------------------------------------------------------------------------
-// Scene & kamera
-// ---------------------------------------------------------------------------
+// --- Scene & camera ---
+// ?studio = plain white background for reference comparison renders
+const STUDIO = new URLSearchParams(location.search).has('studio');
+
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(new THREE.Color('#c3ccd2'), ENV.fogNear, ENV.fogFar);
-
-const camera = new THREE.PerspectiveCamera(
-  CAMERA.fov,
-  window.innerWidth / window.innerHeight,
-  CAMERA.near,
-  CAMERA.far,
-);
+const camera = new THREE.PerspectiveCamera(CAMERA.fov, window.innerWidth / window.innerHeight, CAMERA.near, CAMERA.far);
 camera.position.set(...CAMERA.position);
+
+camera.layers.enable(AO_SKIP_LAYER);
+// GTAO camera: mirrors the main camera but skips grass/forest layer
+const aoCamera = camera.clone();
+aoCamera.layers.set(0);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(...CAMERA.target);
@@ -49,62 +60,254 @@ controls.maxDistance = CAMERA.maxDistance;
 controls.maxPolarAngle = CAMERA.maxPolarAngle;
 controls.update();
 
-// ---------------------------------------------------------------------------
-// Isi scene
-// ---------------------------------------------------------------------------
-getMaterials();
+// --- Scene content ---
+const environment = createEnvironment({ scene, renderer, camera, studio: STUDIO });
+mark('environment');
 
-const environment = createEnvironment();
-scene.add(environment);
+// ?low = start with low quality preset
+const quality = { level: new URLSearchParams(location.search).has('low') ? 'low' : 'high' };
 
-const tongkonan = buildTongkonan({ liftScale: 1, endPower: ROOF.endPower });
+let tongkonan = buildHouse();
 scene.add(tongkonan);
+environment.setupMaterials(tongkonan);
+mark('mainHouse');
 
-setupUI({ scene, camera, controls, tongkonan, environment, renderer });
+// --- Paved street & third-person player (studio mode: house + orbit only) ---
+let player = null;
+if (!STUDIO) {
+  const street = createStreet();
+  scene.add(street);
+  environment.setupMaterials(street);
 
-// ---------------------------------------------------------------------------
-// Resize
-// ---------------------------------------------------------------------------
-function onResize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  // spawn on the street, facing the main house
+  player = new ThirdPerson({ scene, camera, controls, spawn: new THREE.Vector3(0, 0, STREET.z + 1), heading: Math.PI });
+  const hc = HOUSES.map(houseColliders);
+  player.setColliders({
+    boxes: hc.flatMap((c) => c.boxes),
+    floors: hc.flatMap((c) => c.floors),
+    rooms: hc.flatMap((c) => c.rooms),
+  });
+  player.character.traverse((o) => o.isMesh && environment.setupMaterials(o));
+  player.enable();
+}
+
+// --- Village (built incrementally), vegetation, props ---
+let village = null;
+let vegetation = null;
+function populateVillage() {
+  village = buildVillage({ parent: scene, mainHigh: tongkonan, onBuilt: (r) => environment.setupMaterials(r) });
+  window.__tongkonan.village = village;
+  setTimeout(async () => {
+    const veg = createVegetation(village.plan, quality.level);
+    const props = createProps(village.plan, getPBRMaterials());
+    environment.setupMaterials(veg);
+    environment.setupMaterials(props);
+    // precompile shaders first to avoid a hitch when they appear
+    await precompile(veg);
+    await precompile(props);
+    scene.add(veg, props);
+    vegetation = veg;
+    player?.setColliders({ circles: veg.userData.colliders ?? [] });
+    window.__tongkonan.vegetation = vegetation;
+    setQuality(quality.level);
+    mark('vegetation');
+  }, 0);
+}
+
+// --- Furnished interiors: shown for the nearest house, with one shared lamp ---
+const interiors = createInteriors({
+  scene,
+  getHouse: (i) => (HOUSES[i].main ? tongkonan : village?.lods[i].levels.find((l) => l.object.userData.interior)?.object),
+});
+
+// --- Night lamp: warm interior glow + light at the side door ---
+const lamp = new THREE.PointLight(0xffa65a, 0, 7, 2);
+lamp.position.set(-3.6, 4.3, -1.35);
+scene.add(lamp);
+function applyNight(T) {
+  const night = !!T?.night;
+  interiors.setNight(night);
+  lamp.intensity = night ? 5 : 0;
+  scene.traverse((o) => {
+    if (o.isMesh && o.material?.name === 'interior') {
+      o.material.emissive.set(0xff8c3a);
+      o.material.emissiveIntensity = night ? 0.14 : 0;
+    }
+  });
+}
+environment.onTimeChange = applyNight;
+mark('lamp');
+
+/** Rebuild the main house with parameter overrides. */
+function rebuild(overrides = {}) {
+  const parent = tongkonan.parent;
+  const old = tongkonan;
+  tongkonan = buildHouse(overrides);
+  environment.setupMaterials(tongkonan);
+  if (parent?.isLOD) {
+    const lvl = parent.levels.find((l) => l.object === old);
+    parent.remove(old);
+    parent.add(tongkonan);
+    if (lvl) lvl.object = tongkonan;
+  } else {
+    scene.remove(old);
+    scene.add(tongkonan);
+  }
+  disposeHouse(old);
+  window.__tongkonan.tongkonan = tongkonan;
+  return tongkonan;
+}
+
+// --- Post-processing: MSAA render -> GTAO -> bloom -> ACES + sRGB ---
+const size = () => [window.innerWidth, window.innerHeight];
+const [w0, h0] = size();
+const composerTarget = new THREE.WebGLRenderTarget(w0, h0, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, composerTarget);
+composer.setPixelRatio(renderer.getPixelRatio());
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, aoCamera, w0, h0);
+gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1, samples: 12 });
+// AO is low-frequency: compute at half resolution
+{
+  const fullSetSize = gtao.setSize.bind(gtao);
+  gtao.setSize = (w, h) => fullSetSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+  gtao.setSize(w0 * renderer.getPixelRatio(), h0 * renderer.getPixelRatio());
+}
+gtao.blendIntensity = 0.9;
+composer.addPass(gtao);
+// high HDR threshold: only very bright highlights bloom
+const bloom = new UnrealBloomPass(new THREE.Vector2(w0, h0), 0.08, 0.3, 6.0);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+mark('composer');
+
+/** Compile shaders for the composer render target, not the screen (avoids first-frame recompiles). */
+function precompile(object) {
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(composer.renderTarget1);
+  const p = renderer.compileAsync(object, camera, scene);
+  renderer.setRenderTarget(prev);
+  return p.catch(() => {});
+}
+
+// --- Camera modes & named views ---
+// 'third' = third person (default), 'orbit' = free orbit + presets
+const camMode = { value: player ? 'third' : 'orbit' };
+function setMode(m) {
+  if (!player) m = 'orbit';
+  camMode.value = m;
+  if (m === 'third') {
+    controls.enableDamping = true;
+    player.enable();
+  } else if (player?.active) {
+    player.disable();
+    setView('hero', true);
+  }
+  environment.onResize();
+  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === camMode.value));
+}
+
+function setView(name, keepMode = false) {
+  const v = CAMERA.views[name];
+  if (!v) return false;
+  if (!keepMode && camMode.value === 'third') {
+    player.disable();
+    camMode.value = 'orbit';
+    document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === 'orbit'));
+  }
+  camera.fov = v.fov ?? CAMERA.fov;
+  camera.updateProjectionMatrix();
+  camera.position.set(...v.position);
+  controls.target.set(...v.target);
+  controls.update();
+  environment.onResize();
+  return true;
+}
+
+// --- Quality presets (low: 1x pixel ratio, no GTAO/bloom, 1024 shadows, less grass) ---
+function setQuality(level) {
+  quality.level = level;
+  const low = level === 'low';
+  renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio, 2));
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(window.innerWidth, window.innerHeight);
+  gtao.enabled = !low;
+  bloom.enabled = !low;
+  environment.setShadowQuality?.(low ? 1024 : 2048);
+  vegetation?.traverse((o) => {
+    if (o.isInstancedMesh && o.userData.fullCount) o.count = Math.round(o.userData.fullCount * (low ? 0.35 : 1));
+  });
+}
+mark('beforeQuality');
+setQuality(quality.level);
+mark('quality');
+
+setupUI({ camera, controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player });
+
+window.addEventListener('resize', () => {
+  const [w, h] = size();
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w, h);
-}
-window.addEventListener('resize', onResize);
-
-// ---------------------------------------------------------------------------
-// Render loop
-// ---------------------------------------------------------------------------
-function animate() {
-  requestAnimationFrame(animate);
-  controls.update();
-  renderer.render(scene, camera);
-}
-
-animate();
-
-// ---------------------------------------------------------------------------
-// Sembunyikan loading screen setelah frame pertama benar-benar tergambar
-// ---------------------------------------------------------------------------
-requestAnimationFrame(() => {
-  requestAnimationFrame(() => {
-    const loader = document.getElementById('loader');
-    loader?.classList.add('hidden');
-    setTimeout(() => loader?.remove(), 800);
-  });
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(w, h);
+  environment.onResize();
 });
 
-// ---------------------------------------------------------------------------
-// Bersihkan resource GPU saat halaman ditutup
-// ---------------------------------------------------------------------------
+// --- Render loop ---
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  wind.uTime.value += dt;
+  player?.update(dt);
+  controls.update();
+  player?.afterControls(dt);
+  interiors.update(dt, player?.active ? player.pos : camera.position, player);
+  environment.update(dt);
+  aoCamera.position.copy(camera.position);
+  aoCamera.quaternion.copy(camera.quaternion);
+  aoCamera.projectionMatrix.copy(camera.projectionMatrix);
+  aoCamera.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  aoCamera.updateMatrixWorld();
+  if (!timings.frame1) {
+    const before = new Set(renderer.info.programs.map((p) => p.id));
+    timings.programsBefore = before.size;
+    const t = performance.now();
+    renderer.shadowMap.needsUpdate = true;
+    composer.render(dt);
+    renderer.getContext().finish();
+    timings.frame1 = Math.round(performance.now() - t);
+    timings.newPrograms = renderer.info.programs.filter((p) => !before.has(p.id)).map((p) => p.name);
+    return;
+  }
+  composer.render(dt);
+}
+
+// Compile all shaders in parallel before the first frame
+const startLoop = () => {
+  mark('shadersReady');
+  animate();
+  // hide loader after the first frame, then build the village
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      mark('firstFrame');
+      if (!STUDIO) populateVillage();
+      const loader = document.getElementById('loader');
+      loader?.classList.add('hidden');
+      setTimeout(() => loader?.remove(), 800);
+    });
+  });
+};
+precompile(scene).then(startLoop);
+
 window.addEventListener('beforeunload', () => {
-  disposeTongkonan(tongkonan);
-  disposeMaterials();
+  disposeHouse(tongkonan);
+  composer.dispose();
   renderer.dispose();
 });
 
-// Ekspos untuk debugging di console browser
-window.__tongkonan = { scene, camera, renderer, controls, tongkonan, environment };
+// Debug handle (also used by dev/shoot.mjs)
+mark('mainJsEnd');
+window.__tongkonan = { timings, scene, camera, renderer, controls, tongkonan, environment, setView, rebuild, composer, gtao, bloom, village, vegetation, setQuality, player, setMode, interiors };

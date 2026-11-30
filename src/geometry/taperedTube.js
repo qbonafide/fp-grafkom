@@ -1,14 +1,6 @@
 ﻿import * as THREE from 'three';
 
-/**
- * @param {THREE.Curve} curve
- * @param {object} opts
- * @param {number} opts.tubularSegments
- * @param {number} opts.radialSegments
- * @param {number} opts.radiusStart
- * @param {number} opts.radiusEnd
- * @param {(t:number)=>number} [opts.radiusProfile]  override profil radius
- */
+/** Tube along a curve with a radius that varies along its length. */
 export function buildTaperedTube(
   curve,
   {

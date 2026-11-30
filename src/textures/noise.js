@@ -1,4 +1,4 @@
-/** PRNG cepat & deterministik (mulberry32). */
+/** Fast deterministic PRNG (mulberry32). */
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return function random() {
@@ -12,17 +12,13 @@ export function mulberry32(seed) {
 
 const smooth = (t) => t * t * (3 - 2 * t);
 
-/**
- * Value noise 2D pada lattice `size x size`.
- * Nilai acak di tiap titik lattice, diinterpolasi halus (smoothstep) di antaranya.
- */
+/** Periodic 2D value noise on a size x size lattice. */
 export function makeValueNoise(seed, size = 256) {
   const rand = mulberry32(seed);
   const grid = new Float32Array(size * size);
   for (let i = 0; i < grid.length; i++) grid[i] = rand();
 
   return function noise2D(x, y) {
-    // wrap ke lattice -> noise periodik, aman untuk tekstur yang di-tile
     const xi = Math.floor(x);
     const yi = Math.floor(y);
     const xf = x - xi;
@@ -47,7 +43,7 @@ export function makeValueNoise(seed, size = 256) {
   };
 }
 
-/** fBm: jumlah beberapa oktaf noise. Hasil 0..1. */
+/** fBm: sum of noise octaves, returns 0..1. */
 export function makeFbm(seed, { octaves = 4, lacunarity = 2, gain = 0.5, size = 256 } = {}) {
   const layers = [];
   for (let o = 0; o < octaves; o++) {
@@ -62,8 +58,6 @@ export function makeFbm(seed, { octaves = 4, lacunarity = 2, gain = 0.5, size = 
   };
 }
 
-/** Utilitas: clamp 0..1. */
 export const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/** Utilitas: interpolasi linear. */
 export const lerp = (a, b, t) => a + (b - a) * t;

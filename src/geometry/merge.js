@@ -1,28 +1,34 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const KEEP_ATTRIBUTES = ['position', 'normal', 'uv'];
+const KEEP_ATTRIBUTES = ['position', 'normal', 'uv', 'uv1', 'color', 'endGrain'];
 
+/** Give every geometry the same attribute set so they can be merged. */
 function normalizeGeometry(geo) {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  // index non-indexed geometry (cheaper than de-indexing everything)
+  const g = geo.clone();
+  if (!g.index) {
+    const n = g.attributes.position.count;
+    const idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+    for (let i = 0; i < n; i++) idx[i] = i;
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
 
   for (const name of Object.keys(g.attributes)) {
     if (!KEEP_ATTRIBUTES.includes(name)) g.deleteAttribute(name);
   }
+  const count = g.attributes.position.count;
   if (!g.attributes.normal) g.computeVertexNormals();
-  if (!g.attributes.uv) {
-    const count = g.attributes.position.count;
-    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
-  }
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+  if (!g.attributes.uv1) g.setAttribute('uv1', g.attributes.uv.clone());
+  if (!g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  if (!g.attributes.endGrain) g.setAttribute('endGrain', new THREE.BufferAttribute(new Float32Array(count), 1));
   return g;
 }
 
 /**
- * Gabungkan semua Mesh biasa di dalam `root` menjadi satu Mesh per material.
- * InstancedMesh, Points, Line, dan mesh bertanda `userData.noMerge` dilewati.
- *
- * @param {THREE.Object3D} root
- * @returns {{before:number, after:number}}
+ * Merge all plain meshes under `root` into one mesh per material.
+ * Skips InstancedMesh and meshes with userData.noMerge.
  */
 export function mergeStaticMeshes(root) {
   root.updateMatrixWorld(true);
@@ -66,7 +72,7 @@ export function mergeStaticMeshes(root) {
       : mergeGeometries(bucket.geos, false);
 
     if (!merged) {
-      // fallback: kalau gagal gabung, kembalikan apa adanya satu per satu
+      // merge failed: keep the pieces as-is
       for (const g of bucket.geos) {
         const m = new THREE.Mesh(g, bucket.material);
         m.castShadow = bucket.cast;

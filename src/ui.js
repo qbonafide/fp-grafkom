@@ -1,58 +1,66 @@
-import * as THREE from 'three';
-import { setSunAzimuth } from './parts/environment.js';
-
 const $ = (id) => document.getElementById(id);
 
-export function setupUI({ scene, camera, controls, environment, renderer }) {
-  const sun = environment.userData.sun;
-
-  const shadowEl = $('ctl-shadow');
-  shadowEl?.addEventListener('change', (e) => {
+/** Wires the control panel to the scene. */
+export function setupUI({ controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player }) {
+  $('ctl-shadow')?.addEventListener('change', (e) => {
     const on = e.target.checked;
     renderer.shadowMap.enabled = on;
-    sun.castShadow = on;
+    environment.setShadows(on);
     scene.traverse((obj) => {
-      if (obj.isMesh && obj.material) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach((m) => {
-          if (m && 'needsUpdate' in m) m.needsUpdate = true;
-        });
-      }
+      if (!obj.isMesh) return;
+      for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) if (m) m.needsUpdate = true;
     });
   });
 
-  const rotateEl = $('ctl-rotate');
-  rotateEl?.addEventListener('change', (e) => {
+  $('ctl-rotate')?.addEventListener('change', (e) => {
     controls.autoRotate = e.target.checked;
     controls.autoRotateSpeed = 0.55;
   });
 
   const sunEl = $('ctl-sun');
   const sunVal = $('val-sun');
+  const showSun = (deg) => {
+    if (sunEl) sunEl.value = String(Math.round(deg));
+    if (sunVal) sunVal.textContent = `${Math.round(deg)}°`;
+  };
   sunEl?.addEventListener('input', (e) => {
     const deg = parseFloat(e.target.value);
-    if (sunVal) sunVal.textContent = `${deg.toFixed(0)}°`;
-    setSunAzimuth(sun, deg);
+    showSun(deg);
+    environment.setSunAzimuth(deg);
   });
+  showSun(environment.azimuth);
 
-  const home = {
-    pos: camera.position.clone(),
-    target: controls.target.clone(),
-  };
+  const timeBtns = document.querySelectorAll('[data-time]');
+  const markTime = (name) => timeBtns.forEach((b) => b.classList.toggle('active', b.dataset.time === name));
+  timeBtns.forEach((b) =>
+    b.addEventListener('click', () => {
+      environment.setTimeOfDay(b.dataset.time);
+      showSun(environment.azimuth);
+      markTime(b.dataset.time);
+    }),
+  );
+  markTime(environment.time ?? 'pagi');
+  if (environment.studio) document.querySelector('.time-block')?.setAttribute('hidden', '');
 
+  const qBtns = document.querySelectorAll('[data-quality]');
+  const markQ = (lv) => qBtns.forEach((b) => b.classList.toggle('active', b.dataset.quality === lv));
+  qBtns.forEach((b) =>
+    b.addEventListener('click', () => {
+      setQuality?.(b.dataset.quality);
+      markQ(b.dataset.quality);
+    }),
+  );
+  markQ(quality?.level ?? 'high');
+
+  document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
   $('btn-reset')?.addEventListener('click', () => {
-    camera.position.copy(home.pos);
-    controls.target.copy(home.target);
-    controls.update();
+    if (camMode?.value === 'third') player?.respawn();
+    else setView('hero');
   });
 
-  const panel = $('panel');
-  $('panel-toggle')?.addEventListener('click', () => {
-    panel?.classList.toggle('collapsed');
-  });
+  document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode?.(b.dataset.mode)));
+  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === camMode?.value));
+  if (!player) document.querySelector('.mode-block')?.setAttribute('hidden', '');
 
-  setSunAzimuth(sun, 45);
-  controls.autoRotateSpeed = 0.55;
+  $('panel-toggle')?.addEventListener('click', () => $('panel')?.classList.toggle('collapsed'));
 }
-
-export { THREE };
