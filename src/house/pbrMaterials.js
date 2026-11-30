@@ -5,9 +5,8 @@ import { buildWood, buildRoofShingles, buildRoofUnderside, buildRoofRim, buildSt
 import { applyWeathering } from './weathering.js';
 
 /**
- * Material PBR rumah. Semua tekstur dibuat prosedural sekali lalu dipakai
- * bersama oleh seluruh rumah (texture sharing). Skala tekstur dalam meter:
- * UV geometri sudah dalam meter, repeat di bawah = 1 / ukuran tile (m).
+ * Shared PBR materials. Textures are generated once and reused by all houses.
+ * Geometry UVs are in meters, so repeat = 1 / tile size.
  */
 let cache = null;
 
@@ -22,13 +21,13 @@ export function getPBRMaterials() {
   if (cache) return cache;
   const std = (o) => new THREE.MeshStandardMaterial(o);
 
-  const woodSet = buildWood({ seed: 3 }); // tile 1 m
+  const woodSet = buildWood({ seed: 3 });
   const woodDarkSet = buildWood({ seed: 8, light: '#5b4231', mid: '#3e2b1f', dark: '#22170f', greyAmount: 0.12 });
-  const panelSet = buildPanelAtlas(); // UV panel sudah dipetakan ke sel atlas
+  const panelSet = buildPanelAtlas(); // UVs already map to atlas cells
   const bandSet = buildBandAtlas();
-  setChannel(bandSet, 1); // pita memakai uv1 (ternormalisasi tinggi balok)
+  setChannel(bandSet, 1); // bands use uv1
   const roofTopSet = buildRoofShingles();
-  setRepeat(roofTopSet, 0.5, 0.5); // tile 2 m
+  setRepeat(roofTopSet, 0.5, 0.5); // 2 m tile
   const roofUnderSet = buildRoofUnderside();
   const roofRimSet = buildRoofRim();
   const stoneSet = buildStone();
@@ -44,33 +43,31 @@ export function getPBRMaterials() {
   const woodDark = applyWeathering(std({ ...pbrParams(woodDarkSet), vertexColors: true }), { endGrain: true, dirt: 0.2, fade: 0.15 });
   const band = applyWeathering(std(pbrParams(bandSet)), { dirt: 0.25, fade: 0.18 });
   const panel = applyWeathering(std(pbrParams(panelSet)), { dirt: 0.2, fade: 0.15 });
-  const roofTop = applyWeathering(std(pbrParams(roofTopSet)), { dirt: 0, fade: 0.12, moss: 0.35, mossColor: 0x4f5a37 });
-  const roofUnder = applyWeathering(std(pbrParams(roofUnderSet)), { dirt: 0, fade: 0 });
-  const roofRim = std(pbrParams(roofRimSet));
+  const roofTop = applyWeathering(std({ ...pbrParams(roofTopSet), vertexColors: true }), { dirt: 0, fade: 0.12, moss: 0.35, mossColor: 0x4f5a37 });
+  const roofUnder = applyWeathering(std({ ...pbrParams(roofUnderSet), vertexColors: true }), { dirt: 0, fade: 0 });
+  const roofRim = std({ ...pbrParams(roofRimSet), vertexColors: true });
   const stone = applyWeathering(std(pbrParams(stoneSet)), { dirt: 0.25, dirtHeight: 0.25, fade: 0.1, moss: 0.55, mossColor: 0x4c5934 });
 
   const gableCache = new Map();
   cache = {
-    // struktur kayu (tiang, balok, papan, tangga)
     wood,
     floor: wood,
     post: wood,
     beam: wood,
     plank: wood,
     stair: wood,
-    // dinding: papan dasar gelap, panel ukir, rangka berpita ukir
     wall: woodDark,
     door: woodDark,
     frame: band,
     panel,
-    gable: panel, // diganti per garis luar gable lewat gableFor()
+    gable: panel, // replaced per gable shape via gableFor()
     roof: [roofTop, roofUnder, roofRim, roofRim, roofRim, roofRim],
     stone,
     interior: std({ name: 'interior', color: 0x15110e, roughness: 1, metalness: 0, side: THREE.BackSide }),
-    /** Material papan gable penuh ukiran (dibuat sekali per bentuk gable). */
+    /** Fully carved gable board material, cached per gable shape. */
     gableFor(outline) {
-      // dibulatkan kasar: rumah berbentuk mirip berbagi satu tekstur gable
-      const key = outline.filter((_, i) => i % 8 === 0).map(([u, v]) => `${u.toFixed(1)},${v.toFixed(1)}`).join(';');
+      const q = (v) => (Math.round(v * 4) / 4).toFixed(2);
+      const key = outline.filter((_, i) => i % 12 === 0).map(([u, v]) => `${q(u)},${q(v)}`).join(';');
       if (!gableCache.has(key)) {
         const set = buildGableTexture(outline);
         gableCache.set(key, applyWeathering(std(pbrParams(set)), { dirt: 0, fade: 0.12 }));

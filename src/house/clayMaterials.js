@@ -1,10 +1,6 @@
 import * as THREE from 'three';
 
-/**
- * Tahap 1-3: semua bagian memakai abu-abu polos supaya yang dinilai murni
- * siluet & proporsi. Nama slot sama dengan material PBR tahap 4, sehingga
- * nanti cukup mengganti isi peta ini.
- */
+/** Plain grey materials (?clay) with the same slots as the PBR set. */
 let cache = null;
 
 export function getHouseMaterials() {
@@ -24,9 +20,9 @@ export function getHouseMaterials() {
     plank: wood,
     stair: wood,
     stone: clay(0x5e5e5e),
-    frame: wood, // kusen pintu & jendela, rangka dinding
+    frame: wood,
     door: wood,
-    // Ruang dalam gelap: bukaan pintu/jendela harus terbaca sebagai lubang
+    // dark interior so openings read as holes
     interior: new THREE.MeshStandardMaterial({ color: 0x15110e, roughness: 1, metalness: 0, side: THREE.BackSide }),
   };
   cache.gableFor = () => cache.gable;

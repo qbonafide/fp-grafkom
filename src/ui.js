@@ -1,10 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
-/**
- * Panel kontrol -> scene: bayangan, rotasi otomatis, arah matahari,
- * preset waktu (pagi/siang/sore), preset kamera, reset kamera.
- */
-export function setupUI({ controls, environment, renderer, scene, setView }) {
+/** Wires the control panel to the scene. */
+export function setupUI({ controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player }) {
   $('ctl-shadow')?.addEventListener('change', (e) => {
     const on = e.target.checked;
     renderer.shadowMap.enabled = on;
@@ -33,7 +30,6 @@ export function setupUI({ controls, environment, renderer, scene, setView }) {
   });
   showSun(environment.azimuth);
 
-  // preset waktu
   const timeBtns = document.querySelectorAll('[data-time]');
   const markTime = (name) => timeBtns.forEach((b) => b.classList.toggle('active', b.dataset.time === name));
   timeBtns.forEach((b) =>
@@ -46,9 +42,25 @@ export function setupUI({ controls, environment, renderer, scene, setView }) {
   markTime(environment.time ?? 'pagi');
   if (environment.studio) document.querySelector('.time-block')?.setAttribute('hidden', '');
 
-  // preset kamera
+  const qBtns = document.querySelectorAll('[data-quality]');
+  const markQ = (lv) => qBtns.forEach((b) => b.classList.toggle('active', b.dataset.quality === lv));
+  qBtns.forEach((b) =>
+    b.addEventListener('click', () => {
+      setQuality?.(b.dataset.quality);
+      markQ(b.dataset.quality);
+    }),
+  );
+  markQ(quality?.level ?? 'high');
+
   document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
-  $('btn-reset')?.addEventListener('click', () => setView('hero'));
+  $('btn-reset')?.addEventListener('click', () => {
+    if (camMode?.value === 'third') player?.respawn();
+    else setView('hero');
+  });
+
+  document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode?.(b.dataset.mode)));
+  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === camMode?.value));
+  if (!player) document.querySelector('.mode-block')?.setAttribute('hidden', '');
 
   $('panel-toggle')?.addEventListener('click', () => $('panel')?.classList.toggle('collapsed'));
 }

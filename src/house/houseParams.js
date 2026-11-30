@@ -1,126 +1,123 @@
 /**
- * Parameter satu rumah Tongkonan.
- *
- * Semua ukuran dalam meter. Sumbu: +Y ke atas, +Z = muka depan rumah
- * (menghadap utara di tata kampung), -X = sisi kiri bila dilihat dari depan.
- *
- * Angka default diturunkan dari pengukuran reference/untitled.jpg
- * (lihat tabel proporsi di README). Kampung memakai makeHouseParams()
- * dengan override per rumah untuk variasi.
+ * Parameters for one Tongkonan house. Units: meters.
+ * Axes: +Y up, +Z = front of the house, -X = left side seen from the front.
  */
 export const DEFAULT_HOUSE = {
   seed: 1,
-  scale: 1.12, // skala seluruh rumah (proporsi tetap); juga dipakai untuk variasi kampung
+  scale: 1.12, // uniform scale of the whole house
+  variant: 0, // carving layout (0..3)
+  roofAge: 0.5, // 0 = new roof, 1 = old and mossy
+  low: false, // low-detail version for LOD
 
   body: {
-    length: 9.0, // panjang badan (dinding depan -> belakang), hasil fit kamera ke untitled.jpg
-    width: 5.9, // lebar badan (dinding kiri -> kanan)
-    floorY: 2.85, // permukaan lantai dari tanah
-    floorThickness: 0.32, // papan + gelagar
-    floorOverhang: 0.18, // lantai menjorok keluar dari bidang dinding
-    wallHeight: 2.65, // lantai -> kepala dinding (bawah pita ukir atas)
+    length: 9.0,
+    width: 5.9,
+    floorY: 2.85, // floor surface above ground
+    floorThickness: 0.32,
+    floorOverhang: 0.18,
+    wallHeight: 2.65, // floor -> top of wall
     wallThickness: 0.12,
   },
 
   roof: {
-    // Riwayat: siluet awal dioptimasi terhadap reference/untitled.jpg (IoU 0,94);
-    // lalu atas permintaan: kedua haluan IDENTIK (bentuk tanjakan, jorokan, dan
-    // tinggi sama) dan lebih tinggi. Bentuk mengikuti foto referensi: landai di
-    // tengah, makin curam ke ujung.
+    // Boat roof: both prows identical, gentle in the middle, steep at the ends
 
-    // Bubungan: titik terendah di tengah badan (simetris)
     ridgeMinY: 8.6,
     ridgeMinZ: 0,
 
-    // Haluan depan & belakang: lengkung perahu yang sama
     frontOverhang: 5.0,
     backOverhang: 5.0,
     frontTipY: 15.0,
     backTipY: 15.0,
-    frontPower: 2.3, // >2: tengah landai, ujung menanjak curam ke atas
+    frontPower: 2.3, // >2: flat middle, steep ends
     backPower: 2.3,
 
-    // Tepi bawah atap (eave)
-    eaveY: 5.6, // datar sepanjang badan rumah (sedikit di atas kepala dinding)
-    sideOverhang: 0.56, // atap melebar keluar dari dinding samping
-    eavePowerFront: 2.0, // eave rendah di pangkal haluan lalu melengkung naik
+    // Eave (lower roof edge)
+    eaveY: 5.6,
+    sideOverhang: 0.56,
+    eavePowerFront: 2.0,
     eavePowerBack: 2.0,
 
-    // Ujung terpotong: bidang potong kira-kira tegak lurus arah bubungan
+    // Cut-off prow tips
     frontTipDepth: 1.5,
     backTipDepth: 1.5,
-    frontTipLean: -0.6, // negatif: ujung bubungan menjorok melewati sudut eave
+    frontTipLean: -0.6, // negative: ridge tip overhangs the eave corner
     backTipLean: -0.6,
-    tipHalfWidthRatio: 0.42, // ujung menyempit -> meruncing ke atas
+    tipHalfWidthRatio: 0.42,
 
-    crossPower: 1.58, // penampang melintang: >1 = punggung membulat
-    thickness: 0.55, // tepi atap bambu berlapis yang tebal
+    crossPower: 1.58, // >1 = rounded cross-section
+    thickness: 0.55,
 
-    segU: 140,
-    segV: 40,
+    segU: 110,
+    segV: 32,
   },
 
   openings: {
-    // Pintu samping di bordes tangga (Tongkonan: pintu kecil, ambang tinggi)
+    // Side door opens onto the stair landing
     door: { width: 0.8, height: 1.5, sill: 0.28 },
     window: { width: 0.72, height: 0.74, sill: 0.95 },
-    front: [-1.4, 1.4], // pusat x jendela di dinding depan
+    front: [-1.4, 1.4], // window centers (x) on the front wall
     back: [0],
-    left: [2.6], // pusat z jendela dinding kiri (pintu ditambahkan dari stair.landingZ)
+    left: [2.6], // the side door is added from stair.landingZ
     right: [2.6, -1.4],
-    framing: 1.15, // jarak maksimum tiang rangka dinding
+    framing: 1.15, // max spacing of wall frame posts
   },
 
   floorBeams: {
-    sill: { width: 0.3, height: 0.38, projection: 0.55 }, // balok induk memanjang, ujung menjorok
-    cross: { width: 0.24, height: 0.3, projection: 0.35 }, // balok melintang depan/belakang
+    sill: { width: 0.3, height: 0.38, projection: 0.55 },
+    cross: { width: 0.24, height: 0.3, projection: 0.35 },
   },
 
   stilts: {
-    rows: 4, // baris tiang sepanjang X
-    cols: 5, // kolom tiang sepanjang Z
-    size: 0.28, // penampang tiang persegi
-    inset: 0.2, // tiang terluar ditarik ke dalam dari bidang dinding
+    rows: 4,
+    cols: 5,
+    size: 0.28,
+    inset: 0.2,
     stoneHeight: 0.4,
     stoneWidth: 0.62,
-    tieLevels: [1.0, 2.0], // dua tingkat balok pengikat yang menembus tiang
+    tieLevels: [1.0, 2.0], // two levels of tie beams through the posts
     tieWidth: 0.11,
     tieHeight: 0.18,
-    tieProjection: 0.25, // ujung balok menembus keluar dari tiang terluar
+    tieProjection: 0.25,
   },
 
   terrace: {
-    depth: 2.6, // menjorok ke depan dari dinding depan
-    height: 0.55, // teras rendah dekat tanah
+    depth: 2.6,
+    height: 0.55,
     fenceHeight: 0.85,
+    // small entrance in the side fence, on the stair side
+    gateSide: -1,
+    gateZ: 5.35, // local z of the opening
+    gateWidth: 0.9,
+    stepDepth: 0.4,
   },
 
   stair: {
-    side: -1, // -1 = sisi kiri (dilihat dari depan)
+    side: -1, // -1 = left side
     treads: 12,
     width: 0.9,
-    run: 0.35, // kedalaman tiap anak tangga (landai ±30°, sesuai referensi)
-    landingDepth: 1.1, // bordes menjorok dari tepi lantai
-    landingLength: 1.3, // panjang bordes sepanjang Z
-    landingZ: -1.2, // pusat bordes = pusat pintu samping (separuh belakang)
+    run: 0.35,
+    landingDepth: 1.1,
+    landingLength: 1.3,
+    landingZ: -1.2, // landing (and side door) center
     railHeight: 0.9,
   },
 
   tulakSomba: {
-    frontGap: 3.0, // tiang depan di depan teras, di bawah haluan depan
-    backGap: 3.0, // simetris dengan tiang depan
+    frontGap: 3.0,
+    backGap: 3.0,
     size: 0.3,
     stoneHeight: 0.7,
     stoneWidth: 0.95,
-    crossbars: 3, // palang melintang di bagian atas tiang depan
+    crossbars: 3,
   },
 
   horns: {
-    pairs: 11, // pasang tanduk kerbau tersusun vertikal di muka tulak somba
-    pitch: 0.32, // jarak vertikal antar pasang
-    topOffset: -0.1, // pasang teratas relatif kepala dinding
-    length: 1.15, // panjang satu tanduk sepanjang lengkungnya (tanduk kerbau dewasa)
-    baseRadius: 0.14, // pangkal tanduk tebal
+    pairs: 11, // buffalo horn pairs stacked on the front post
+    pitch: 0.32,
+    topOffset: -0.1,
+    length: 1.15,
+    baseRadius: 0.14,
   },
 };
 
@@ -135,10 +132,7 @@ function deepMerge(base, over) {
   return out;
 }
 
-/**
- * Gabungkan override dengan default lalu hitung besaran turunan.
- * @param {object} overrides sebagian dari struktur DEFAULT_HOUSE
- */
+/** Merge overrides with the defaults and compute derived values. */
 export function makeHouseParams(overrides = {}) {
   const P = deepMerge(DEFAULT_HOUSE, overrides);
   const b = P.body;

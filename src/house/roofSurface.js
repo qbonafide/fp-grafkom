@@ -1,18 +1,9 @@
 /**
- * Atap perahu Tongkonan sebagai permukaan parametrik P(u, v).
- *
- *   u in [0,1] : sepanjang rumah, 0 = ujung haluan belakang, 1 = ujung haluan depan
- *   v in [0,1] : melintang, 0 = eave kiri, 0.5 = bubungan, 1 = eave kanan
- *
- * Permukaan dibangun dari dua kurva di bidang samping (z, y):
- *   - bubungan R(u): lengkung pelana, terendah sedikit di belakang tengah,
- *     naik curam ke haluan depan yang jauh lebih tinggi dari belakang.
- *   - eave E(u): datar sepanjang badan rumah, melengkung naik di area haluan.
- *
- * Penampang pada u menghubungkan R(u) ke E(u) di kiri dan kanan. Di ujung haluan
- * sudut eave diletakkan sedikit DI DEPAN ujung bubungan, sehingga bidang potong
- * ujung miring tegak lurus arah bubungan: ujung atap lebar dan terpotong,
- * bukan runcing.
+ * Tongkonan boat roof as a parametric surface P(u, v).
+ *   u: along the house, 0 = back prow tip, 1 = front prow tip
+ *   v: across, 0 = left eave, 0.5 = ridge, 1 = right eave
+ * Each cross-section connects the ridge curve to the eave curve; at the prows
+ * the tip is cut off instead of pointed.
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -27,11 +18,8 @@ export function makeRoofSurface(P) {
   const zTipB = -hl - R.backOverhang;
   const roofHalfW = hw + R.sideOverhang;
 
-  // Profil bubungan per ujung (depan / belakang), sebagai fungsi jarak d dari
-  // titik terendah bubungan ke arah ujung tersebut. Dua model:
-  //  - lengkung perahu halus:   y = min + (tip - min) * s^power
-  //  - "lutut" + garis curam:   landai di tengah, lalu naik lurus & curam mulai
-  //    sekitar bidang dinding. softplus memberi peralihan halus tanpa patahan.
+  // Ridge profile per end: smooth power curve, or a 'knee' that rises steeply
+  // near the wall (softplus keeps the transition smooth).
   const softplus = (x, w) => w * Math.log1p(Math.exp(x / w));
   function endProfile({ dTip, dWall, tipY, power, knee, kneeWidth = 1, sag = 0 }) {
     const kneeD = dWall + (knee ?? 0);
@@ -62,20 +50,17 @@ export function makeRoofSurface(P) {
     sag: R.backSag,
   });
 
-  /** Tinggi bubungan sebagai fungsi z. */
+  /** Ridge height at z. */
   function ridgeY(z) {
     return z >= R.ridgeMinZ ? frontRidge(z - R.ridgeMinZ) : backRidge(R.ridgeMinZ - z);
   }
 
-  // Pembagian u sebanding panjang tiap segmen
+  // u split proportional to segment lengths
   const total = R.backOverhang + P.body.length + R.frontOverhang;
   const uA = R.backOverhang / total;
   const uB = (R.backOverhang + P.body.length) / total;
 
-  /**
-   * Kurva kontrol pada u: titik bubungan (rz, ry), titik eave (ez, ey),
-   * setengah lebar atap, dan f = posisi di dalam haluan (0 di dinding, 1 di ujung).
-   */
+  /** Control points at u: ridge (rz, ry), eave (ez, ey), half width, f = 0..1 inside the prow. */
   function frame(u) {
     let rz;
     let ez;
@@ -101,7 +86,7 @@ export function makeRoofSurface(P) {
     return { rz, ry: ridgeY(rz), ez, ey, halfW, f };
   }
 
-  /** Titik permukaan atas atap. */
+  /** Point on the top surface. */
   function point(u, v, target = new THREE.Vector3()) {
     const fr = frame(u);
     const s = v * 2 - 1;
@@ -117,9 +102,7 @@ export function makeRoofSurface(P) {
   return { point, frame, ridgeY, zTipF, zTipB, roofHalfW, uA, uB };
 }
 
-// ---------------------------------------------------------------------------
-// Cangkang ber-ketebalan
-// ---------------------------------------------------------------------------
+// --- Thick shell ---
 
 function gridIndices(nu, nv, flip) {
   const cols = nv + 1;
@@ -138,7 +121,6 @@ function gridIndices(nu, nv, flip) {
 }
 
 function stripGeometry(pairs, uScale) {
-  // pairs: [{top:Vector3, bot:Vector3}] sepanjang tepi
   const pos = [];
   const uv = [];
   const idx = [];
@@ -160,13 +142,8 @@ function stripGeometry(pairs, uScale) {
 }
 
 /**
- * Bangun cangkang atap tertutup. Lapisan bawah = lapisan atas digeser
- * sepanjang normal (bukan sumbu Y), sehingga tebal tetap konsisten juga
- * di haluan yang hampir tegak.
- *
- * UV dalam METER: u = jarak sepanjang atap, v = jarak menuruni penampang.
- *
- * @returns {{ geometry: THREE.BufferGeometry, top: Float32Array, bottom: Float32Array }}
+ * Closed roof shell. The bottom layer is offset along the normal so the
+ * thickness stays constant on the near-vertical prows. UVs are in meters.
  */
 export function buildRoofShell(surface, { segU, segV, thickness }) {
   const rows = segU + 1;
@@ -186,7 +163,6 @@ export function buildRoofShell(surface, { segU, segV, thickness }) {
     }
   }
 
-  // UV meter: jarak kumulatif
   const at = (i, j) => new THREE.Vector3(top[(i * cols + j) * 3], top[(i * cols + j) * 3 + 1], top[(i * cols + j) * 3 + 2]);
   const along = new Float32Array(rows);
   const mid = Math.floor(segV / 2);
@@ -206,7 +182,7 @@ export function buildRoofShell(surface, { segU, segV, thickness }) {
   topGeo.setIndex(gridIndices(segU, segV, false));
   topGeo.computeVertexNormals();
 
-  // Pastikan normal atas mengarah ke luar (ke atas di bubungan)
+  // make sure top normals point outward
   const midK = Math.floor(rows / 2) * cols + mid;
   const flipped = topGeo.attributes.normal.getY(midK) < 0;
   if (flipped) {
@@ -227,21 +203,20 @@ export function buildRoofShell(surface, { segU, segV, thickness }) {
   botGeo.setIndex(gridIndices(segU, segV, !flipped));
   botGeo.computeVertexNormals();
 
-  // Rim: empat tepi (eave kiri, eave kanan, potongan ujung belakang & depan)
+  // rims: left/right eave, back/front cut
   const T = (k) => new THREE.Vector3(top[k * 3], top[k * 3 + 1], top[k * 3 + 2]);
   const B = (k) => new THREE.Vector3(bottom[k * 3], bottom[k * 3 + 1], bottom[k * 3 + 2]);
   const edges = [
-    Array.from({ length: rows }, (_, i) => i * cols), // v = 0
-    Array.from({ length: rows }, (_, i) => i * cols + segV), // v = 1
-    Array.from({ length: cols }, (_, j) => j), // u = 0
-    Array.from({ length: cols }, (_, j) => segU * cols + j), // u = 1
+    Array.from({ length: rows }, (_, i) => i * cols),
+    Array.from({ length: rows }, (_, i) => i * cols + segV),
+    Array.from({ length: cols }, (_, j) => j),
+    Array.from({ length: cols }, (_, j) => segU * cols + j),
   ];
   const rims = edges.map((ks) => {
     const g = stripGeometry(ks.map((k) => ({ top: T(k), bot: B(k) })), 1);
     g.computeVertexNormals();
     return g;
   });
-  // Orientasi rim: normal harus menjauhi pusat atap
   const center = new THREE.Vector3(0, 6, 0);
   for (const g of rims) {
     const pa = g.attributes.position;
@@ -261,25 +236,71 @@ export function buildRoofShell(surface, { segU, segV, thickness }) {
     }
   }
 
-  // grup: 0 = muka atas (sirap), 1 = muka bawah (plafon bambu), 2..5 = tepi tebal
+  // groups: 0 = top (shingles), 1 = underside (bamboo), 2..5 = thick edges
   const geometry = mergeGeometries([topGeo, botGeo, ...rims], true);
   geometry.computeBoundingSphere();
   return { geometry, top, bottom, rows, cols };
 }
 
 /**
- * Pencari tinggi sisi bawah atap pada (x, z) dengan raycast ke atas.
- * Dipakai dinding, gable, dan tulak somba agar selalu menempel rapat.
+ * Height of the roof underside at (x, z). The bottom layer is rasterized once
+ * into a 3 cm height map, so each query is a single lookup (much faster than raycasting).
  */
-export function makeUndersideProbe(roofMesh) {
-  roofMesh.updateMatrixWorld(true);
-  const ray = new THREE.Raycaster();
-  const origin = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
+export function makeUndersideProbe(shell, cell = 0.03) {
+  const { bottom, rows, cols } = shell;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let k = 0; k < rows * cols; k++) {
+    const x = bottom[k * 3];
+    const z = bottom[k * 3 + 2];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  const W = Math.ceil((maxX - minX) / cell) + 1;
+  const H = Math.ceil((maxZ - minZ) / cell) + 1;
+  const hf = new Float32Array(W * H).fill(Infinity);
+
+  const tri = (a, b, c) => {
+    const ax = bottom[a * 3], ay = bottom[a * 3 + 1], az = bottom[a * 3 + 2];
+    const bx = bottom[b * 3], by = bottom[b * 3 + 1], bz = bottom[b * 3 + 2];
+    const cx = bottom[c * 3], cy = bottom[c * 3 + 1], cz = bottom[c * 3 + 2];
+    const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(det) < 1e-9) return; // vertical triangle (seen from above)
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - minX) / cell));
+    const i1 = Math.min(W - 1, Math.ceil((Math.max(ax, bx, cx) - minX) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - minZ) / cell));
+    const j1 = Math.min(H - 1, Math.ceil((Math.max(az, bz, cz) - minZ) / cell));
+    for (let j = j0; j <= j1; j++) {
+      const pz = minZ + j * cell;
+      for (let i = i0; i <= i1; i++) {
+        const px = minX + i * cell;
+        const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / det;
+        const l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / det;
+        const l3 = 1 - l1 - l2;
+        if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+        const y = l1 * ay + l2 * by + l3 * cy;
+        const k = j * W + i;
+        if (y < hf[k]) hf[k] = y;
+      }
+    }
+  };
+  for (let i = 0; i < rows - 1; i++) {
+    for (let j = 0; j < cols - 1; j++) {
+      const a = i * cols + j;
+      tri(a, a + 1, a + cols);
+      tri(a + 1, a + cols + 1, a + cols);
+    }
+  }
+
   return function underside(x, z, fromY = 0) {
-    origin.set(x, fromY, z);
-    ray.set(origin, up);
-    const hit = ray.intersectObject(roofMesh, false)[0];
-    return hit ? hit.point.y : null;
+    const i = Math.round((x - minX) / cell);
+    const j = Math.round((z - minZ) / cell);
+    if (i < 0 || j < 0 || i >= W || j >= H) return null;
+    const y = hf[j * W + i];
+    return y === Infinity || y < fromY ? null : y;
   };
 }

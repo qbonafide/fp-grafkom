@@ -2,11 +2,7 @@ import * as THREE from 'three';
 import { box, column, stone } from '../util.js';
 import { createHornStack } from './horns.js';
 
-/**
- * Tulak somba: tiang tinggi penyangga haluan, berdiri di atas umpak batu besar.
- * Tiang depan menjulang sampai sisi bawah haluan, dengan palang melintang di
- * bagian atas dan tumpukan tanduk kerbau di mukanya.
- */
+/** Tulak somba: tall posts holding up the prows; the front one carries crossbars and horns. */
 export function createTulakSomba(P, mats, underside) {
   const g = new THREE.Group();
   g.name = 'tulakSomba';
@@ -29,7 +25,7 @@ export function createTulakSomba(P, mats, underside) {
 
     if (s.name !== 'front') continue;
 
-    // Palang melintang: menembus tiang, sepanjang mungkin tanpa menembus atap
+    // crossbars as long as possible without hitting the roof
     const y0 = wallTop + 1.4;
     const y1 = top - 0.7;
     const n = T.crossbars;

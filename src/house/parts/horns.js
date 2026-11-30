@@ -1,35 +1,20 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mulberry32 } from '../../textures/noise.js';
-import { shadowed } from '../util.js';
+import { shadowed, detail } from '../util.js';
 
 /**
- * Tanduk kerbau (tedong) pada tulak somba.
- *
- * Satu tanduk = tabung melengkung (BufferGeometry kustom) dengan:
- *  - penampang elips pipih (bukan lingkaran) yang meruncing ke ujung,
- *  - cincin bergerigi di pangkal (modulasi radius),
- *  - warna per-vertex: pangkal abu-hitam -> tengah hitam -> ujung gading,
- *    ditambah guratan memanjang (retakan) dari noise.
- * Tiap pasang sedikit berbeda ukuran, sudut, dan warna.
+ * Buffalo horns on the tulak somba: custom curved tube with a flattened,
+ * tapering cross-section, ridged base and vertex-color gradient with streaks.
  */
 
-// Warna mengikuti foto tanduk lapuk di tulak somba: pangkal abu, badan pucat
-// abu-gading dengan guratan gelap, menggelap ke ujung.
+// weathered horn colors: grey base, pale body, dark tip
 const C_BASE = new THREE.Color(0x857e72);
 const C_MID = new THREE.Color(0xb8ae99);
 const C_TIP = new THREE.Color(0x2a2622);
 
-/**
- * @param {object} o
- * @param {number} o.side   -1 kiri, +1 kanan
- * @param {number} o.length panjang sepanjang lengkung
- * @param {number} o.radius radius pangkal
- * @param {function} o.rnd  PRNG
- */
 export function hornGeometry({ side, length, radius, rnd, sweepBack, droop, rise, tone }) {
-  // Lengkung khas kerbau: keluar ke samping, sedikit turun, lalu melengkung
-  // ke belakang (membungkus tiang) dan naik di ujung (bulan sabit).
+  // out to the side, slightly down, then back around the post and up at the tip
   const L = length;
   const pts = [
     new THREE.Vector3(0, 0, 0),
@@ -39,8 +24,8 @@ export function hornGeometry({ side, length, radius, rnd, sweepBack, droop, rise
   ];
   const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 
-  const segs = 28;
-  const radial = 14;
+  const segs = detail.low ? 9 : 18;
+  const radial = detail.low ? 6 : 10;
   const frames = curve.computeFrenetFrames(segs, false);
   const pos = [];
   const col = [];
@@ -55,23 +40,21 @@ export function hornGeometry({ side, length, radius, rnd, sweepBack, droop, rise
     const N = frames.normals[i];
     const B = frames.binormals[i];
 
-    // meruncing: tebal di pangkal, runcing di ujung
     let r = radius * Math.pow(1 - t, 0.7) + 0.004;
-    // cincin bergerigi di 40% pangkal
+    // ridges near the base
     if (t < 0.4) r *= 1 + 0.1 * (1 - t / 0.4) * Math.pow(Math.abs(Math.sin(t * 70)), 3);
 
-    // warna sepanjang tanduk
     if (t < 0.3) c.copy(C_BASE).lerp(C_MID, t / 0.3);
     else c.copy(C_MID).lerp(C_TIP, Math.pow((t - 0.3) / 0.7, 1.8));
     c.multiplyScalar(tone);
 
     for (let j = 0; j <= radial; j++) {
       const a = (j / radial) * Math.PI * 2;
-      // penampang elips pipih: lebar penuh pada N, 0.58 pada B
+      // flattened elliptical cross-section
       const ca = Math.cos(a) * r;
       const sa = Math.sin(a) * r * 0.58;
       pos.push(P.x + N.x * ca + B.x * sa, P.y + N.y * ca + B.y * sa, P.z + N.z * ca + B.z * sa);
-      // guratan memanjang gelap (retakan & lapuk)
+      // dark lengthwise streaks
       const sw = Math.sin(a * 7 + streakSeed + t * 4) * Math.sin(a * 3 - streakSeed * 0.7);
       const streak = 0.62 + 0.38 * (0.5 + 0.5 * Math.tanh(sw * 4));
       col.push(c.r * streak, c.g * streak, c.b * streak);
@@ -102,11 +85,7 @@ function getHornMaterials() {
   return hornMats;
 }
 
-/**
- * Tumpukan pasangan tanduk di muka tiang (menghadap +Z).
- * @param {object} P   parameter rumah
- * @param {{x:number,z:number,size:number}} post  tiang tulak somba depan
- */
+/** Stack of horn pairs on the front of the post (+Z). */
 export function createHornStack(P, post) {
   const H = P.horns;
   const mats = getHornMaterials();
@@ -118,13 +97,13 @@ export function createHornStack(P, post) {
 
   for (let k = 0; k < H.pairs; k++) {
     const y = top - k * H.pitch;
-    // pasang di bawah sedikit lebih kecil, plus variasi acak tiap pasang
+    // lower pairs slightly smaller, plus random variation per pair
     const size = (1 - k * 0.012) * (0.88 + rnd() * 0.24);
     const len = H.length * size;
     const rad = H.baseRadius * size;
-    const sweepBack = 0.36 + rnd() * 0.12; // melengkung ke belakang membungkus tiang
+    const sweepBack = 0.36 + rnd() * 0.12;
     const droop = 0.05 + rnd() * 0.05;
-    const rise = 0.38 + rnd() * 0.14; // ujung naik tinggi (bentuk U)
+    const rise = 0.38 + rnd() * 0.14;
     const tone = 0.8 + rnd() * 0.4;
     const tilt = (rnd() - 0.5) * 0.12;
 
@@ -132,9 +111,9 @@ export function createHornStack(P, post) {
     pair.position.set(post.x, y, faceZ + 0.05);
     pair.rotation.z = tilt;
 
-    // tulang dahi (frontal bone): pelat putih membulat di antara pangkal tanduk
+    // white frontal bone between the horn bases
     const bw = 0.28 * size + 0.06;
-    const bone = shadowed(new THREE.Mesh(new RoundedBoxGeometry(bw, 0.27 * size, 0.1, 3, 0.04), mats.bone));
+    const bone = shadowed(new THREE.Mesh(new RoundedBoxGeometry(bw, 0.27 * size, 0.1, detail.low ? 1 : 3, 0.04), mats.bone));
     bone.position.set(0, -0.01, 0);
     pair.add(bone);
 

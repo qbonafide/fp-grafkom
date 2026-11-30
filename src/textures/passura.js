@@ -1,18 +1,7 @@
 /**
- * Pa'ssura' — ukiran Toraja, digambar prosedural sebagai path vektor.
- *
- * Empat warna dasar saja: hitam, merah, kuning, putih (pigmen tanah & kapur,
- * matte, sedikit pudar). Setiap motif digambar sekaligus ke:
- *   - albedo: warna cat + garis alur gelap di tepi motif
- *   - height: bidang dasar (0.5) < motif timbul (0.82) < garis timbul (0.96),
- *             alur pahat di tepi motif (0.18)
- * sehingga normal map & AO yang diturunkan memberi kedalaman pahatan.
- *
- * Motif yang dibuat (rujukan: OIP.webp, cff452...jpg, untitled.jpg):
- *   pa'tedong (kerbau), pa'barre allo (matahari), pa'manuk londong (ayam jantan),
- *   pa'sussu' (alur sejajar), pa'daun bolu (lengkung/sirih), spiral ganda
- *   (pa'pollo' gayang), kisi bertitik (pa'bulintong siteba), belah ketupat &
- *   segitiga (pa'kapu' baka / pa'bombo uai), chevron.
+ * Pa'ssura' (Toraja carvings) drawn as vector paths in four colors: black,
+ * red, yellow, white. Each motif is drawn to albedo and height at once, so the
+ * derived normal map and AO give the carving depth.
  */
 import { createSurface, finalizeSurface } from './pbr.js';
 
@@ -37,7 +26,7 @@ const gray = (v) => {
   return `rgb(${c},${c},${c})`;
 };
 
-/** Menggambar ke albedo & height sekaligus. */
+/** Draws to albedo and height at the same time. */
 class Painter {
   constructor(s) {
     this.s = s;
@@ -65,7 +54,7 @@ class Painter {
       c.fillRect(x, y, w, h);
     });
   }
-  /** Bidang motif berwarna dengan alur pahat di tepinya. */
+  /** Colored raised shape with a carved groove around it. */
   fill(shape, color, lv = LV.motif, groove = 4) {
     this.both((c, isA) => {
       c.beginPath();
@@ -80,7 +69,7 @@ class Painter {
       }
     });
   }
-  /** Garis timbul (mis. spiral putih) diapit alur gelap. */
+  /** Raised line flanked by dark grooves. */
   line(shape, color, width, lv = LV.line, groove = 3) {
     this.both((c, isA) => {
       c.beginPath();
@@ -99,9 +88,7 @@ class Painter {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Bentuk dasar
-// ---------------------------------------------------------------------------
+// --- Basic shapes ---
 const circle = (cx, cy, r) => (c) => c.arc(cx, cy, r, 0, Math.PI * 2);
 const ellipse = (cx, cy, rx, ry, rot = 0) => (c) => c.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
 const rectP = (x, y, w, h) => (c) => c.rect(x, y, w, h);
@@ -112,7 +99,7 @@ const poly = (pts) => (c) => {
 };
 const lozenge = (cx, cy, rw, rh) => poly([[cx, cy - rh], [cx + rw, cy], [cx, cy + rh], [cx - rw, cy]]);
 
-/** Spiral Archimedes dari pusat keluar; kembalikan titik ujung luar. */
+/** Archimedean spiral from the center out; returns the outer end point. */
 function spiralPath(c, cx, cy, r, turns, dir = 1, start = 0) {
   const steps = Math.ceil(70 * turns);
   let end = null;
@@ -129,11 +116,10 @@ function spiralPath(c, cx, cy, r, turns, dir = 1, start = 0) {
   return end;
 }
 
-/** Sepasang spiral berbentuk S (dua spiral simetris putar 180°, disambung). */
+/** S-shaped double spiral. */
 function sSpiral(p, cx, cy, d, r, color, width) {
   p.line((c) => {
     const e1 = spiralPath(c, cx - d, cy, r, 1.6, 1, 0);
-    // sambungan halus ke spiral kedua (dilukis dari luar ke dalam)
     const steps = 112;
     const pts = [];
     for (let i = 0; i <= steps; i++) {
@@ -150,9 +136,8 @@ function sSpiral(p, cx, cy, d, r, color, width) {
   p.fill(circle(cx + d, cy, width * 0.9), PAL.yellow, LV.line, 2);
 }
 
-/** Matahari kecil (roset) — pa'barre allo. */
+/** Sun rosette (pa'barre allo). */
 function sun(p, cx, cy, r, rays = 16) {
-  // sinar segitiga putih
   for (let i = 0; i < rays; i++) {
     const a = (i / rays) * Math.PI * 2;
     const a1 = a - Math.PI / rays * 0.55;
@@ -168,7 +153,6 @@ function sun(p, cx, cy, r, rays = 16) {
       2,
     );
   }
-  // cincin kelopak merah/kuning
   const petals = Math.max(8, Math.round(rays * 0.75));
   for (let i = 0; i < petals; i++) {
     const a = (i / petals) * Math.PI * 2;
@@ -185,33 +169,27 @@ function sun(p, cx, cy, r, rays = 16) {
   p.fill(circle(cx, cy, r * 0.07), PAL.white, LV.line, 2);
 }
 
-/** Ayam jantan — pa'manuk londong, dalam kotak (x, y, s). */
+/** Rooster (pa'manuk londong) in box (x, y, s). */
 function rooster(p, x, y, s) {
   const P = (u, v) => [x + u * s, y + v * s];
   const W = s * 0.035;
-  // ekor: tiga bulu sabit
   for (const [k, col] of [[0, PAL.white], [1, PAL.red], [2, PAL.yellow]]) {
     p.line((c) => {
       c.moveTo(...P(0.3, 0.58));
       c.quadraticCurveTo(...P(0.02 + k * 0.05, 0.5 - k * 0.04), ...P(0.12 + k * 0.08, 0.12 + k * 0.08));
     }, col, W * 1.4);
   }
-  // badan & sayap
   p.fill(ellipse(...P(0.47, 0.6), s * 0.22, s * 0.15, -0.15), PAL.white);
   p.fill(ellipse(...P(0.45, 0.6), s * 0.13, s * 0.08, -0.25), PAL.red);
-  // leher & kepala
   p.line((c) => {
     c.moveTo(...P(0.6, 0.55));
     c.quadraticCurveTo(...P(0.66, 0.38), ...P(0.72, 0.26));
   }, PAL.white, W * 2.2);
   p.fill(circle(...P(0.73, 0.23), s * 0.06), PAL.white);
-  // jengger bergerigi
   p.fill(poly([P(0.66, 0.2), P(0.67, 0.1), P(0.7, 0.16), P(0.73, 0.07), P(0.76, 0.15), P(0.8, 0.09), P(0.79, 0.2)]), PAL.red);
-  // paruh & pial
   p.fill(poly([P(0.78, 0.21), P(0.88, 0.245), P(0.78, 0.265)]), PAL.yellow);
   p.fill(ellipse(...P(0.77, 0.31), s * 0.02, s * 0.04), PAL.red);
   p.fill(circle(...P(0.74, 0.215), s * 0.012), PAL.black, LV.field, 1);
-  // kaki
   for (const u of [0.42, 0.52]) {
     p.line((c) => {
       c.moveTo(...P(u, 0.72));
@@ -221,11 +199,9 @@ function rooster(p, x, y, s) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Panel (sel atlas) — semua berbingkai seperti papan ukir asli
-// ---------------------------------------------------------------------------
+// --- Framed panels (atlas cells) ---
 
-/** Bintik pahat halus di bidang dasar (tekstur tatah), sedikit lebih rendah. */
+/** Fine chisel stippling on the background. */
 function stipple(p, x, y, w, h, color, step) {
   const dark = darken(color, 0.72);
   p.both((c, isA) => {
@@ -245,7 +221,6 @@ function frameCell(p, x, y, w, h, field) {
   const b = h * 0.05;
   p.fill(rectP(x + b, y + b, w - 2 * b, h - 2 * b), field, LV.field, 6);
   stipple(p, x + b, y + b, w - 2 * b, h - 2 * b, field, h * 0.035);
-  // bingkai ganda: garis putih + garis kuning tipis di dalamnya
   const l = b + h * 0.025;
   p.line(rectP(x + l, y + l, w - 2 * l, h - 2 * l), PAL.white, Math.max(3, h * 0.012), LV.line, 2);
   const l2 = l + h * 0.025;
@@ -260,12 +235,10 @@ function motifTedong(p, x, y, w, h) {
   const s = r.h * 0.78;
   const cx = r.x + r.w / 2;
   const cy = r.y + r.h * 0.52;
-  // pengisi: spiral kecil di keempat sudut & roset di tengah atas-bawah
   for (const [fx, fy, d] of [[0.1, 0.25, 1], [0.9, 0.25, -1], [0.1, 0.75, -1], [0.9, 0.75, 1]]) {
     p.line((c) => spiralPath(c, r.x + r.w * fx, r.y + r.h * fy, r.h * 0.17, 1.8, d), PAL.white, r.h * 0.022);
   }
   for (const fx of [0.27, 0.73]) sun(p, r.x + r.w * fx, r.y + r.h * 0.82, r.h * 0.12, 12);
-  // tanduk bulan sabit
   p.fill((c) => {
     c.moveTo(cx - s * 0.58, cy - s * 0.36);
     c.quadraticCurveTo(cx - s * 0.48, cy + s * 0.04, cx, cy - s * 0.04);
@@ -274,9 +247,7 @@ function motifTedong(p, x, y, w, h) {
     c.quadraticCurveTo(cx - s * 0.32, cy - s * 0.12, cx - s * 0.58, cy - s * 0.36);
     c.closePath();
   }, PAL.white);
-  // telinga
   for (const sx of [-1, 1]) p.fill(ellipse(cx + sx * s * 0.17, cy - s * 0.02, s * 0.06, s * 0.025, sx * 0.4), PAL.yellow);
-  // kepala
   p.fill((c) => {
     c.moveTo(cx - s * 0.13, cy - s * 0.1);
     c.lineTo(cx + s * 0.13, cy - s * 0.1);
@@ -306,11 +277,10 @@ function motifSpirals(p, x, y, w, h) {
       const cx = r.x + cw * (i + 0.5);
       const cy = r.y + ch * (j + 0.5);
       const rad = Math.min(cw, ch) * 0.34;
-      // baris berselang dicerminkan -> alur spiral saling mengunci (seperti foto)
+      // mirror alternate rows so the spirals interlock
       sSpiral(p, cx, cy, rad * (j % 2 ? -0.98 : 0.98), rad, PAL.white, rad * 0.17);
     }
   }
-  // belah ketupat kuning & titik putih di simpul antar sel
   for (let j = 0; j <= rows; j++) {
     for (let i = 0; i <= cols; i++) {
       p.fill(lozenge(r.x + cw * i, r.y + ch * j, ch * 0.07, ch * 0.12), PAL.yellow, LV.motif, 3);
@@ -326,7 +296,6 @@ function motifLattice(p, x, y, w, h) {
   p.clipRect(r.x, r.y, r.w, r.h);
   const sp = r.h / 2.6;
   const lw = Math.max(3, sp * 0.04);
-  // garis kisi diagonal
   for (let k = -6; k < 12; k++) {
     p.line((c) => {
       c.moveTo(r.x + k * sp, r.y);
@@ -385,7 +354,7 @@ function motifGeometric(p, x, y, w, h) {
   p.restore();
 }
 
-/** Rantai belah ketupat memanjang — dipakai (diputar) untuk panel sempit. */
+/** Diamond chain, used rotated for narrow panels. */
 function motifChain(p, x, y, w, h) {
   const r = frameCell(p, x, y, w, h, PAL.red);
   p.save();
@@ -407,16 +376,11 @@ function motifChain(p, x, y, w, h) {
   p.restore();
 }
 
-// ---------------------------------------------------------------------------
-// Pita (band) — horizontal, periodik
-// ---------------------------------------------------------------------------
+// --- Horizontal bands (tileable) ---
 
-/**
- * Gambar pita jenis k di persegi (x, y, w, h). Periode elemen = kelipatan h/2,
- * sehingga pada atlas (h = 256, w = 2048) pita menyambung sempurna saat di-tile.
- */
+/** Band type k in (x, y, w, h); element period is a multiple of h/2 so it tiles. */
 function drawBand(p, k, x, y, w, h) {
-  const bw = h * 0.07; // garis tepi
+  const bw = h * 0.07;
   const inner = { y: y + bw, h: h - 2 * bw };
   const cy = y + h / 2;
   const base = [PAL.black, PAL.red, PAL.black, PAL.black, PAL.black, PAL.black, PAL.black, PAL.red][k];
@@ -507,7 +471,6 @@ function drawBand(p, k, x, y, w, h) {
       }, PAL.yellow, h * 0.05);
   }
   p.restore();
-  // garis tepi atas & bawah (putih di atas hitam)
   for (const yy of [y, y + h - bw]) {
     p.rect(x, yy, w, bw, PAL.black, 0.7);
     p.line((c) => {
@@ -517,16 +480,14 @@ function drawBand(p, k, x, y, w, h) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Atlas
-// ---------------------------------------------------------------------------
+// --- Atlases ---
 
 export const PANEL_ATLAS = { size: 2048, cols: 2, rows: 3 };
 export const PANEL = { tedong: 0, spirals: 1, lattice: 2, sun: 3, geometric: 4, chain: 5 };
 export const BAND = { rosette: 0, scallop: 1, dots: 2, sussu: 3, triangles: 4, lozenge: 5, chevron: 6, plain: 7 };
 export const BAND_COUNT = 8;
 
-/** Atlas panel 2048²: 2 kolom x 3 baris sel ukiran beraspek ±1,5 : 1. */
+/** 2048² panel atlas: 2 x 3 carved cells. */
 export function buildPanelAtlas() {
   const N = PANEL_ATLAS.size;
   const s = createSurface(N, N);
@@ -552,7 +513,7 @@ export function buildPanelAtlas() {
   });
 }
 
-/** Atlas pita 2048²: 8 pita horizontal setinggi 256 px, menyambung saat di-tile. */
+/** 2048² band atlas: 8 tileable 256 px bands. */
 export function buildBandAtlas() {
   const N = 2048;
   const s = createSurface(N, N);
@@ -572,12 +533,7 @@ export function buildBandAtlas() {
   });
 }
 
-/**
- * Papan gable penuh ukiran (2048²), tersusun bertingkat dari bawah:
- * pita pa'daun bolu, pita roset, bidang utama merah berspiral (4 panel),
- * pita belah ketupat, puncak hitam dengan pa'barre allo dan pa'manuk londong.
- * @param {Array<[number,number]>} outline  garis luar gable ternormalisasi (u,v 0..1)
- */
+/** Fully carved gable board (2048²) in tiers, sun and rooster at the top. */
 export function buildGableTexture(outline) {
   const N = 2048;
   const s = createSurface(N, N);
@@ -588,7 +544,7 @@ export function buildGableTexture(outline) {
   drawBand(p, BAND.scallop, 0, Y(0.075), N, Y(0) - Y(0.075));
   drawBand(p, BAND.rosette, 0, Y(0.15), N, Y(0.075) - Y(0.15));
 
-  // bidang utama: 4 panel spiral dibatasi salib putih
+  // main field: spiral panels split by a white cross
   const y0 = Y(0.56);
   const y1 = Y(0.15);
   p.rect(0, y0, N, y1 - y0, PAL.red, LV.field);
@@ -613,10 +569,9 @@ export function buildGableTexture(outline) {
 
   drawBand(p, BAND.lozenge, 0, Y(0.61), N, Y(0.56) - Y(0.61));
 
-  // puncak: matahari dengan ayam jantan di atasnya (berpasangan)
+  // top: sun with the rooster above it
   sun(p, N / 2, Y(0.71), N * 0.085, 24);
   rooster(p, N / 2 - N * 0.075, Y(0.93), N * 0.15);
-  // segitiga kuning-merah mengisi sisa bidang puncak
   for (const sx of [-1, 1]) {
     for (let k = 0; k < 4; k++) {
       const cx = N / 2 + sx * N * (0.16 + k * 0.08);
@@ -624,7 +579,7 @@ export function buildGableTexture(outline) {
     }
   }
 
-  // bingkai mengikuti garis atap (separuh lebar garis terpotong bentuk gable)
+  // frame following the roof outline
   if (outline?.length) {
     const path = (c) => {
       outline.forEach(([u, v], i) => (i ? c.lineTo(u * N, Y(v)) : c.moveTo(u * N, Y(v))));

@@ -3,12 +3,16 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const KEEP_ATTRIBUTES = ['position', 'normal', 'uv', 'uv1', 'color', 'endGrain'];
 
-/**
- * Samakan set atribut semua geometri agar bisa digabung: atribut yang tidak
- * ada diisi nilai netral (uv1 = salinan uv, color = putih, endGrain = 0).
- */
+/** Give every geometry the same attribute set so they can be merged. */
 function normalizeGeometry(geo) {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  // index non-indexed geometry (cheaper than de-indexing everything)
+  const g = geo.clone();
+  if (!g.index) {
+    const n = g.attributes.position.count;
+    const idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+    for (let i = 0; i < n; i++) idx[i] = i;
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
 
   for (const name of Object.keys(g.attributes)) {
     if (!KEEP_ATTRIBUTES.includes(name)) g.deleteAttribute(name);
@@ -23,11 +27,8 @@ function normalizeGeometry(geo) {
 }
 
 /**
- * Gabungkan semua Mesh biasa di dalam `root` menjadi satu Mesh per material.
- * InstancedMesh, Points, Line, dan mesh bertanda `userData.noMerge` dilewati.
- *
- * @param {THREE.Object3D} root
- * @returns {{before:number, after:number}}
+ * Merge all plain meshes under `root` into one mesh per material.
+ * Skips InstancedMesh and meshes with userData.noMerge.
  */
 export function mergeStaticMeshes(root) {
   root.updateMatrixWorld(true);
@@ -71,7 +72,7 @@ export function mergeStaticMeshes(root) {
       : mergeGeometries(bucket.geos, false);
 
     if (!merged) {
-      // fallback: kalau gagal gabung, kembalikan apa adanya satu per satu
+      // merge failed: keep the pieces as-is
       for (const g of bucket.geos) {
         const m = new THREE.Mesh(g, bucket.material);
         m.castShadow = bucket.cast;

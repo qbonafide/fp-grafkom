@@ -2,20 +2,16 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../textures/noise.js';
 import { buildTaperedTube } from '../../geometry/taperedTube.js';
 import { hornGeometry } from './horns.js';
-import { shadowed } from '../util.js';
+import { shadowed, detail } from '../util.js';
 
-/**
- * Kabongo: kepala kerbau berukir di muka rumah, dan katik: kepala burung
- * berleher panjang di atasnya. Semua geometri dideformasi dari bentuk dasar
- * (bola, tabung) lewat fungsi anatomi, bukan ditempel dari primitif mentah.
- */
+/** Kabongo (carved buffalo head) and katik (long-necked bird head), deformed from basic shapes. */
 
 let mats = null;
 function getMats() {
   if (mats) return mats;
   const std = (o) => new THREE.MeshStandardMaterial({ metalness: 0, roughness: 0.7, ...o });
   mats = {
-    head: std({ vertexColors: true, roughness: 0.78 }), // cat matte di kayu
+    head: std({ vertexColors: true, roughness: 0.78 }), // matte paint on wood
     horn: std({ vertexColors: true, roughness: 0.5 }),
     eye: std({ color: 0x0b0908, roughness: 0.25 }),
     eyeWhite: std({ color: 0xe8e0cc, roughness: 0.5 }),
@@ -29,14 +25,9 @@ function getMats() {
 
 const gauss = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
 
-/**
- * Kepala kerbau: bola yang dideformasi menjadi tengkorak memanjang dengan
- * dahi rata, moncong menyempit lalu menggembung di ujung, lubang hidung
- * cekung (lebih gelap), dan rahang bawah sedikit lebih sempit.
- * Sumbu: x lateral, y atas, z ke depan (moncong).
- */
+/** Buffalo head: sphere deformed into a skull (flat forehead, blunt muzzle, nostrils). Muzzle points +Z. */
 function headGeometry(base, patchRnd = null) {
-  const g = new THREE.SphereGeometry(1, 48, 32);
+  const g = detail.low ? new THREE.SphereGeometry(1, 20, 14) : new THREE.SphereGeometry(1, 36, 24);
   const pos = g.attributes.position;
   const col = new Float32Array(pos.count * 3);
   const c = new THREE.Color();
@@ -47,14 +38,12 @@ function headGeometry(base, patchRnd = null) {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
   };
-  // superelips: penampang lebih kotak daripada lingkaran (tengkorak sapi)
+  // superellipse: boxier than a circle
   const sq = (t) => Math.sign(t) * Math.pow(Math.abs(t), 0.72);
-  // belang hitam acak (kerbau belang / tedong bonga) bila patchRnd diberikan
+  // optional black patches (spotted buffalo)
   const blotch = new THREE.Color(0x141110);
-  // (koordinat bola asli: x lateral, y = arah moncong, -z = atas)
   const blobs = patchRnd
     ? [
-        // belang di sekitar kedua mata dan satu di dahi, lalu beberapa acak
         { d: new THREE.Vector3(0.9, -0.15, -0.3).normalize(), r: 0.32 },
         { d: new THREE.Vector3(-0.9, -0.1, -0.35).normalize(), r: 0.26 },
         { d: new THREE.Vector3(0.25, -0.35, -0.9).normalize(), r: 0.3 },
@@ -67,28 +56,25 @@ function headGeometry(base, patchRnd = null) {
 
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    // SphereGeometry: kutub di Y. Putar agar sumbu panjang = Z.
+    // sphere poles are on Y; remap so the long axis is Z
     const px = v.x;
     const py = -v.z;
     const pz = v.y;
-    const u = (pz + 1) / 2; // 0 tengkuk, 1 ujung moncong
+    const u = (pz + 1) / 2; // 0 = nape, 1 = muzzle tip
 
-    // dahi lebar sampai ±setengah panjang, lalu menyempit ke moncong yang menggembung
     const halfW = 0.2 - 0.085 * smooth(0.38, 0.86, u) + 0.04 * gauss(u, 0.95, 0.09);
     const halfH = 0.155 - 0.05 * smooth(0.3, 0.9, u) + 0.022 * gauss(u, 0.95, 0.09);
     let x = sq(px) * halfW;
     let y = sq(py) * halfH;
-    // moncong tumpul: ujung depan dipadatkan
     const z = (u - 0.33) * 0.52 - 0.04 * smooth(0.85, 1, u);
 
-    if (y > 0) y *= 0.8; // dahi & batang hidung rata
-    if (y < 0) x *= 0.88; // rahang bawah lebih sempit
-    // tonjolan tengkuk di antara pangkal tanduk
+    if (y > 0) y *= 0.8;
+    if (y < 0) x *= 0.88;
     y += 0.03 * gauss(u, 0.12, 0.1) * Math.max(0, py);
-    // tonjolan alis di atas mata
+    // brow ridge
     y += 0.02 * gauss(u, 0.42, 0.06) * Math.max(0, py) * gauss(Math.abs(px), 0.8, 0.2);
 
-    // lubang hidung: cekungan dalam di depan moncong
+    // nostrils
     let nostril = 0;
     for (const s of [-1, 1]) {
       const d2 = (x - s * 0.048) ** 2 + (y - 0.01) ** 2;
@@ -97,7 +83,6 @@ function headGeometry(base, patchRnd = null) {
     const k = 1 - 0.18 * nostril;
     pos.setXYZ(i, x * k, y * k, z - 0.04 * nostril);
 
-    // garis mulut: alur gelap melintang di moncong bawah
     const mouth = gauss(py, -0.3, 0.07) * smooth(0.72, 0.9, u);
 
     let patch = 0;
@@ -115,7 +100,7 @@ function headGeometry(base, patchRnd = null) {
   return g;
 }
 
-/** Telinga: daun pipih (bola dipipihkan) yang sedikit menekuk. */
+/** Ear: flattened, slightly bent sphere. */
 function earGeometry() {
   const g = new THREE.SphereGeometry(1, 16, 10);
   const pos = g.attributes.position;
@@ -137,34 +122,26 @@ function colorize(geo, color) {
   return geo;
 }
 
-/**
- * Satu kabongo menghadap +Z, pangkal leher di titik asal.
- * @param {object} o
- * @param {number} o.scale
- * @param {THREE.Color} o.color  warna cat kepala
- * @param {number} o.seed
- */
+/** One kabongo facing +Z, neck base at the origin. */
 export function createKabongo({ scale = 1, color = new THREE.Color(0x1d1916), seed = 1, patches = false }) {
   const M = getMats();
   const rnd = mulberry32(seed);
   const root = new THREE.Group();
   root.name = 'kabongo';
 
-  // leher pendek tertanam di balok
   const neck = shadowed(
     new THREE.Mesh(colorize(new THREE.CylinderGeometry(0.11, 0.13, 0.22, 16).rotateX(Math.PI / 2), color), M.head),
   );
   neck.position.set(0, 0, 0.08);
   root.add(neck);
 
-  // kepala menunduk ±32°
+  // head tilted down
   const head = new THREE.Group();
   head.position.set(0, 0.02, 0.24);
   head.rotation.x = THREE.MathUtils.degToRad(32);
   root.add(head);
   head.add(shadowed(new THREE.Mesh(headGeometry(color, patches ? mulberry32(seed * 3 + 7) : null), M.head)));
 
-  // mata: bola gelap kecil tertanam di bawah tonjolan alis, dengan kelopak
   for (const s of [-1, 1]) {
     const eye = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 8), M.eye));
     eye.position.set(s * 0.148, 0.045, 0.06);
@@ -175,7 +152,6 @@ export function createKabongo({ scale = 1, color = new THREE.Color(0x1d1916), se
     lid.rotation.y = s * Math.PI / 2;
     head.add(lid);
 
-    // telinga di bawah pangkal tanduk, condong ke samping-bawah
     const ear = shadowed(new THREE.Mesh(colorize(earGeometry(), color), M.head));
     ear.position.set(s * 0.22, 0.05, -0.08);
     ear.rotation.set(0, s * 0.35, s * -0.5);
@@ -183,7 +159,6 @@ export function createKabongo({ scale = 1, color = new THREE.Color(0x1d1916), se
     head.add(ear);
   }
 
-  // tanduk: menyebar ke samping lalu melengkung naik (bulan sabit)
   for (const s of [-1, 1]) {
     const horn = shadowed(
       new THREE.Mesh(
@@ -208,16 +183,12 @@ export function createKabongo({ scale = 1, color = new THREE.Color(0x1d1916), se
   return root;
 }
 
-/**
- * Katik: kepala burung (ayam hutan) berleher panjang melengkung S,
- * jengger bergerigi, paruh runcing, pial merah.
- */
+/** Katik: bird head on a long S-shaped neck (currently unused). */
 export function createKatik({ scale = 1 } = {}) {
   const M = getMats();
   const root = new THREE.Group();
   root.name = 'katik';
 
-  // leher S yang condong ke depan (bukan tegak)
   const neckCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(0, 0.16, 0.1),
@@ -233,7 +204,6 @@ export function createKatik({ scale = 1 } = {}) {
   );
   root.add(neck);
 
-  // pita kuning & merah di leher (ukiran berwarna)
   for (const [t, m] of [[0.08, M.katikRed], [0.22, M.katikYellow], [0.36, M.katikWhite], [0.5, M.katikRed], [0.64, M.katikYellow], [0.78, M.katikWhite]]) {
     const p = neckCurve.getPointAt(t);
     const tan = neckCurve.getTangentAt(t);
@@ -254,7 +224,6 @@ export function createKatik({ scale = 1 } = {}) {
   skull.position.set(0, 0, 0.04);
   head.add(skull);
 
-  // paruh: tabung meruncing yang sedikit melengkung ke bawah
   const beakCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, -0.005, 0.12),
     new THREE.Vector3(0, -0.015, 0.19),
@@ -269,7 +238,6 @@ export function createKatik({ scale = 1 } = {}) {
     ),
   );
 
-  // jengger bergerigi di atas kepala
   const comb = new THREE.Shape();
   comb.moveTo(-0.08, 0);
   const teeth = 5;
@@ -286,7 +254,6 @@ export function createKatik({ scale = 1 } = {}) {
   combMesh.position.set(0, 0.055, 0.03);
   head.add(combMesh);
 
-  // pial di bawah paruh
   const wattle = shadowed(new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), M.katikRed));
   wattle.scale.set(0.022, 0.05, 0.03);
   wattle.position.set(0, -0.075, 0.11);
@@ -305,13 +272,7 @@ export function createKatik({ scale = 1 } = {}) {
   return root;
 }
 
-/**
- * Pasang kabongo & katik di muka depan rumah, mengikuti untitled.jpg:
- * kabongo utama (hitam) di tengah balok melintang depan, dua kabongo kecil
- * (cokelat-merah) di ujung balok induk sudut depan.
- * (Kabongo besar dan katik di pangkal gable dihapus atas permintaan; generator
- * createKatik tetap tersedia bila nanti dibutuhkan.)
- */
+/** Front ornaments: black kabongo on the front beam, two red ones on the corner beam ends. */
 export function createFrontOrnaments(P) {
   const g = new THREE.Group();
   g.name = 'frontOrnaments';

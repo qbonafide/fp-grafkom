@@ -1,16 +1,7 @@
 /**
- * Pipa tekstur PBR prosedural.
- *
- * Setiap permukaan digambar dua kali di Canvas 2D (gambar vektor, cepat):
- *   - albedo (warna)            -> map (sRGB)
- *   - height (relief, abu-abu)
- * lalu diproses di GPU dengan beberapa pass shader layar penuh ke render target:
- *   1. blur height (dua arah)                      -> dasar AO
- *   2. normal map   : gradien height (beda pusat)
- *   3. ORM          : R = AO (height blur - height), G = roughness
- *   4. albedo akhir : kotoran di cekungan, cat pudar & mengelupas (noise periodik)
- * Hasil render target langsung dipakai sebagai tekstur (tanpa baca balik ke CPU),
- * lengkap dengan mipmap & anisotropic filtering.
+ * Procedural PBR texture pipeline. Each surface is drawn twice on a 2D canvas
+ * (albedo + height), then GPU passes derive the normal map, AO/roughness (ORM)
+ * and the final weathered albedo into render targets used directly as textures.
  */
 import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
@@ -18,7 +9,7 @@ import { mulberry32 } from './noise.js';
 let renderer = null;
 let maxAniso = 8;
 
-/** Wajib dipanggil sekali sebelum membuat tekstur. */
+/** Must be called once before creating textures. */
 export function setTextureRenderer(r) {
   renderer = r;
   maxAniso = r.capabilities.getMaxAnisotropy();
@@ -36,11 +27,9 @@ export function createSurface(w, h) {
   return { w, h, albedo, height, A: albedo.getContext('2d'), H: height.getContext('2d') };
 }
 
-// ---------------------------------------------------------------------------
-// Noise CPU cepat (dipakai generator tekstur alami)
-// ---------------------------------------------------------------------------
+// --- Fast CPU noise ---
 
-/** Medan fBm periodik ukuran n x n (Float32Array, 0..1). */
+/** Periodic n x n fBm field (Float32Array, 0..1). */
 export function fbmField(n, seed, cells = 8, octaves = 5, gain = 0.5, stretchX = 1) {
   const out = new Float32Array(n * n);
   const rnd = mulberry32(seed);
@@ -76,7 +65,7 @@ export function fbmField(n, seed, cells = 8, octaves = 5, gain = 0.5, stretchX =
   return out;
 }
 
-/** Sampel bilinear periodik dari medan n x n pada koordinat 0..1. */
+/** Periodic bilinear sample of an n x n field at u, v in 0..1. */
 export function sampleField(field, n, u, v) {
   let x = (u - Math.floor(u)) * n;
   let y = (v - Math.floor(v)) * n;
@@ -93,9 +82,7 @@ export function sampleField(field, n, u, v) {
   return a + (b - a) * y;
 }
 
-// ---------------------------------------------------------------------------
-// Pass GPU
-// ---------------------------------------------------------------------------
+// --- GPU passes ---
 
 const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const quadScene = new THREE.Scene();
@@ -110,7 +97,7 @@ const VERT = /* glsl */ `
 
 const NOISE = /* glsl */ `
   float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  // value noise periodik (period sel) -> menyambung saat tekstur di-tile
+  // periodic value noise (tiles seamlessly)
   float pnoise(vec2 p, float period) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -230,17 +217,17 @@ const albedoMat = new THREE.ShaderMaterial({
     varying vec2 vUv;
     ${NOISE}
     void main() {
-      vec3 c = texture2D(tA, vUv).rgb;           // linear (kanvas sRGB didekode GPU)
+      vec3 c = texture2D(tA, vUv).rgb;
       float h = texture2D(tH, vUv).r;
       float b = texture2D(tB, vUv).r;
       float cav = max(0.0, b - h);
-      c *= 1.0 - uGroove * min(1.0, cav * 4.0);  // kotoran mengendap di alur
+      c *= 1.0 - uGroove * min(1.0, cav * 4.0); // dirt in the grooves
       float lum = dot(c, vec3(0.3, 0.59, 0.11));
-      c = mix(c, vec3(lum) * vec3(1.08, 1.06, 1.0), uFade);   // pigmen pudar
+      c = mix(c, vec3(lum) * vec3(1.08, 1.06, 1.0), uFade); // faded pigment
       float n = pfbm(vUv, 6.0, uSeed);
       float n2 = pfbm(vUv * 3.0, 12.0, uSeed + 3.0);
       float peel = clamp((n2 - (0.7 - uPeel * 0.45)) * 7.0, 0.0, 1.0) * h;
-      c = mix(c, uPeelColor, peel * step(0.001, uPeel));     // cat mengelupas -> kayu
+      c = mix(c, uPeelColor, peel * step(0.001, uPeel)); // peeling paint shows wood
       c *= 0.92 + 0.16 * n;
       gl_FragColor = vec4(c, 1.0);
     }`,
@@ -266,20 +253,7 @@ function canvasTex(canvas, srgb, wrap) {
   return t;
 }
 
-/**
- * Ubah surface (albedo + height) menjadi set tekstur PBR (di GPU).
- * @param {object} s       hasil createSurface (sudah digambar)
- * @param {object} o
- * @param {number} o.normalStrength  kecuraman relief
- * @param {number} o.bevel           blur kecil height agar tepi ukiran membulat (px)
- * @param {number} o.aoRadius        radius AO (px)
- * @param {number} o.aoStrength
- * @param {number} o.roughBase       roughness bidang tinggi
- * @param {number} o.roughGroove     tambahan roughness di cekungan
- * @param {boolean} o.wrap           tekstur di-tile (tepi menyambung)
- * @param {number} o.grooveDarken    penggelapan albedo di cekungan
- * @param {object}  o.wear           {seed, amount, fade, color}: cat pudar & mengelupas
- */
+/** Turn a drawn surface (albedo + height) into a PBR texture set on the GPU. */
 export function finalizeSurface(s, o = {}) {
   const {
     normalStrength = 3,
@@ -313,10 +287,10 @@ export function finalizeSurface(s, o = {}) {
     blurMat.uniforms.uStep.value.set(dx / w, dy / h);
     pass(blurMat, dst);
   };
-  // height sedikit dihaluskan (tepi pahatan membulat)
+  // slight blur rounds the carving edges
   blur(tH0, rtA, bevel, 1, 0);
   blur(rtA.texture, rtH, bevel, 0, 1);
-  // height blur lebar untuk AO
+  // wide blur as the AO base
   blur(rtH.texture, rtA, aoRadius, 1, 0);
   blur(rtA.texture, rtB, aoRadius, 0, 1);
 
@@ -355,7 +329,7 @@ export function finalizeSurface(s, o = {}) {
   return { map: rtC.texture, normalMap: rtN.texture, ormMap: rtO.texture };
 }
 
-/** Set tekstur -> parameter MeshStandardMaterial. */
+/** Texture set -> MeshStandardMaterial params. */
 export function pbrParams(set, extra = {}) {
   return {
     map: set.map,

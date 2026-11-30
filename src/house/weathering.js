@@ -1,12 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Pelapukan berbasis posisi & normal dunia, disuntikkan ke MeshStandardMaterial
- * lewat onBeforeCompile (tanpa tekstur tambahan):
- *   - kotoran/percikan tanah: makin gelap mendekati tanah (y kecil)
- *   - pudar matahari: permukaan menghadap langit lebih pucat & kurang jenuh
- *   - lumut: bercak hijau di permukaan yang menghadap ke atas (noise dunia)
- *   - lingkar tahun: ujung potongan balok (atribut endGrain = 1)
+ * Weathering injected via onBeforeCompile: dirt near the ground, sun fading
+ * on upward faces, moss patches, and tree rings on beam end grain.
  */
 export function applyWeathering(
   mat,
@@ -74,7 +70,7 @@ export function applyWeathering(
           }`
               : ''
           }
-          // variasi warna skala besar (memecah pengulangan tile)
+          // large-scale color variation (breaks texture tiling)
           float big = wNoise(vWPos.xz * 0.21 + vWPos.y * 0.13) * 0.6 + wNoise(vWPos.zy * 0.47 + 3.0) * 0.4;
           col *= 0.86 + 0.28 * big;
           float n1 = wNoise(vWPos.xz * 1.7 + vWPos.y * 0.9);

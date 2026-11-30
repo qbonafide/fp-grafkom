@@ -3,17 +3,12 @@ import { box, shadowed } from '../util.js';
 import { PANEL, PANEL_ATLAS, BAND } from '../../textures/passura.js';
 
 /**
- * Badan rumah: lantai + balok induk, dinding berlubang (pintu & jendela),
- * rangka dinding, kusen, daun pintu/jendela, gable, dan ruang dalam gelap.
- *
- * Tiap dinding dibangun di "ruang dinding" lokal:
- *   x = sepanjang dinding, y = tinggi dunia, z = arah keluar (0 = muka luar)
- * lalu grupnya diputar ke posisinya. Dengan begitu kusen, rangka, dan daun
- * jendela cukup ditulis sekali untuk keempat dinding.
+ * House body: floor, walls with openings, wall framing, carved panels, gables,
+ * dark interior. Each wall is built in local wall space (x along the wall,
+ * z outward) and then rotated into place.
  */
 
 const WALLS = {
-  // pos grup, rotasi Y, tanda pemetaan koordinat dinding a -> x lokal
   front: { rotY: 0, sgn: 1 },
   back: { rotY: Math.PI, sgn: -1 },
   right: { rotY: Math.PI / 2, sgn: -1 },
@@ -32,7 +27,7 @@ function wallGroup(name, P) {
   return g;
 }
 
-/** Daftar bukaan per dinding dalam koordinat x lokal. */
+/** Openings per wall in local x. */
 function openingsFor(name, P) {
   const O = P.openings;
   const { floorY } = P.body;
@@ -47,7 +42,7 @@ function openingsFor(name, P) {
   });
   for (const a of O[name] ?? []) list.push(win(a));
   const stairSide = P.stair.side < 0 ? 'left' : 'right';
-  if (name === stairSide) {
+  if (P.stair.enabled !== false && name === stairSide) {
     list.push({
       kind: 'door',
       x: P.stair.landingZ * sgn,
@@ -69,7 +64,7 @@ function rectHole(o) {
   return h;
 }
 
-/** Baluster bubut kayu di tengah jendela (LatheGeometry dari profil). */
+/** Turned wooden baluster in the window. */
 function balusterGeometry(height) {
   const prof = [
     [0.0, 0], [0.034, 0], [0.034, 0.05], [0.022, 0.08], [0.03, 0.16], [0.018, 0.26],
@@ -79,17 +74,16 @@ function balusterGeometry(height) {
   return new THREE.LatheGeometry(prof, 12);
 }
 
-/** Kusen + isi bukaan (baluster & daun jendela, atau daun pintu). */
+/** Frame plus baluster/shutter (window) or door leaf. */
 function addOpeningTrim(g, o, P, mats) {
   const t = P.body.wallThickness;
-  const fw = o.kind === 'door' ? 0.11 : 0.09; // lebar kusen
-  const fd = t + 0.09; // kusen menonjol keluar & ke dalam
+  const fw = o.kind === 'door' ? 0.11 : 0.09;
+  const fd = t + 0.09;
   const zc = -t / 2;
   const w = o.w;
   const h = o.y1 - o.y0;
   const yc = (o.y0 + o.y1) / 2;
 
-  // kusen: atas & bawah lebih panjang (menumpang tiang kusen)
   const S = BAND.chevron;
   g.add(box(w + fw * 2 + 0.06, fw, fd, mats.frame, o.x, o.y1 + fw / 2, zc, S));
   g.add(box(w + fw * 2 + 0.06, fw, fd, mats.frame, o.x, o.y0 - fw / 2, zc, S));
@@ -101,7 +95,7 @@ function addOpeningTrim(g, o, P, mats) {
     bal.position.set(o.x, o.y0, zc);
     g.add(bal);
 
-    // daun jendela papan, berengsel di sisi kanan, terbuka hampir rata ke dinding
+    // shutter hinged on the right, opened flat against the wall
     const pivot = new THREE.Group();
     pivot.position.set(o.x + w / 2 + fw, yc, 0.05);
     pivot.rotation.y = THREE.MathUtils.degToRad(166);
@@ -109,7 +103,7 @@ function addOpeningTrim(g, o, P, mats) {
     pivot.add(leaf);
     g.add(pivot);
   } else {
-    // daun pintu tebal, berengsel di muka dalam, terbuka ke dalam ±60°
+    // door opens inward
     const pivot = new THREE.Group();
     pivot.position.set(o.x - w / 2, yc, -t);
     pivot.rotation.y = 1.05;
@@ -118,12 +112,12 @@ function addOpeningTrim(g, o, P, mats) {
   }
 }
 
-/** Interval x pada ketinggian y yang tertutup bukaan (untuk memotong palang). */
+/** x ranges blocked by openings at height y. */
 function blockedAt(openings, y, pad) {
   return openings.filter((o) => y > o.y0 - pad && y < o.y1 + pad).map((o) => [o.x - o.w / 2 - pad, o.x + o.w / 2 + pad]);
 }
 
-/** Balok horizontal sepanjang [a,b] dipotong di bukaan. */
+/** Horizontal beam [a, b] cut at the openings. */
 function railSegments(a, b, blocked) {
   let segs = [[a, b]];
   for (const [c, d] of blocked) {
@@ -138,26 +132,20 @@ function railSegments(a, b, blocked) {
   return segs.filter(([s, e]) => e - s > 0.12);
 }
 
-const EDGE = 0.17; // tiang sudut menutupi 17 cm ujung tiap dinding
+const EDGE = 0.17; // corner posts cover the wall ends
 
-/**
- * Rangka dinding di muka luar: ambang, kepala, palang, tiang antara.
- * Tiap jenis balok memakai pita ukir berbeda (hierarki seperti foto).
- * @returns {{cols:number[], rows:Array<[number,number]>}} grid sel panel
- */
+/** Outer wall framing; each beam type uses its own carved band. Returns the panel grid. */
 function addFraming(g, len, openings, P, mats) {
   const { floorY } = P.body;
   const { wallTop } = P.derived;
   const O = P.openings;
   const depth = 0.08;
-  const zc = 0.015; // menonjol ±5 cm dari muka luar
+  const zc = 0.015;
   const half = len / 2;
 
-  // ambang bawah (pita titik) & kepala dinding (pita roset), menerus
   g.add(box(len, 0.16, depth, mats.frame, 0, floorY + 0.08, zc, BAND.dots));
   g.add(box(len + 0.02, 0.2, depth + 0.04, mats.frame, 0, wallTop - 0.04, zc + 0.02, BAND.rosette));
 
-  // palang di bawah & di atas jendela (pita pa'sussu'), dipotong di bukaan
   const yLow = floorY + O.window.sill - 0.05;
   const yHigh = floorY + O.window.sill + O.window.height + 0.05;
   for (const y of [yLow, yHigh]) {
@@ -166,7 +154,7 @@ function addFraming(g, len, openings, P, mats) {
     }
   }
 
-  // tiang antara (pita belah ketupat): dibagi rata, dilewati bila dekat bukaan
+  // studs, skipped near openings
   const n = Math.ceil(len / O.framing);
   const cols = [-half + EDGE];
   for (let i = 1; i < n; i++) {
@@ -185,8 +173,7 @@ function addFraming(g, len, openings, P, mats) {
   return { cols, rows };
 }
 
-// Motif per baris dinding (bawah, tengah, atas): satu keluarga motif per baris,
-// berselang-seling antar kolom -> tersusun, bukan acak.
+// Motif family per wall row (bottom, middle, top)
 const ROW_MOTIFS = {
   front: [[PANEL.lattice, PANEL.geometric], [PANEL.spirals], [PANEL.tedong, PANEL.sun]],
   back: [[PANEL.geometric], [PANEL.spirals, PANEL.lattice], [PANEL.tedong]],
@@ -194,7 +181,7 @@ const ROW_MOTIFS = {
   right: [[PANEL.geometric, PANEL.lattice], [PANEL.spirals], [PANEL.sun, PANEL.tedong]],
 };
 
-/** UV satu panel ke sel atlas; panel tegak diputar 90° agar motif tidak gepeng. */
+/** Map a panel to an atlas cell; tall panels are rotated 90°. */
 function panelGeometry(w, h, cell, rotate) {
   const geo = new THREE.PlaneGeometry(w, h);
   const N = PANEL_ATLAS.size;
@@ -216,7 +203,7 @@ function panelGeometry(w, h, cell, rotate) {
   return geo;
 }
 
-/** Kurangi persegi bukaan (+kusen) dari sebuah sel -> potongan sisa. */
+/** Subtract openings (+frames) from a cell. */
 function subtractOpenings(rect, openings) {
   let pieces = [rect];
   for (const o of openings) {
@@ -240,9 +227,12 @@ function subtractOpenings(rect, openings) {
   return pieces.filter((p) => p.x1 - p.x0 > 0.14 && p.y1 - p.y0 > 0.14);
 }
 
-/** Panel ukir di setiap sel rangka (sedikit di depan muka dinding). */
-function addPanels(g, name, grid, openings, mats) {
-  const motifs = ROW_MOTIFS[name];
+// Other houses reuse another wall's motif rows (variant)
+const WALL_ORDER = ['front', 'left', 'back', 'right'];
+
+function addPanels(g, name, grid, openings, mats, P) {
+  const shift = ((P.variant ?? 0) % 4 + 4) % 4;
+  const motifs = ROW_MOTIFS[WALL_ORDER[(WALL_ORDER.indexOf(name) + shift) % 4]];
   grid.rows.forEach(([y0, y1], ri) => {
     for (let ci = 0; ci < grid.cols.length - 1; ci++) {
       const cell = { x0: grid.cols[ci] + (ci === 0 ? 0 : 0.05), x1: grid.cols[ci + 1] - (ci === grid.cols.length - 2 ? 0 : 0.05), y0, y1 };
@@ -267,11 +257,7 @@ function addPanels(g, name, grid, openings, mats) {
   });
 }
 
-/**
- * Pita frieze di dinding samping, dari atas kepala dinding sampai sisi bawah
- * atap. U dihitung kumulatif terhadap tinggi lokal sehingga roset tidak gepeng
- * meskipun tinggi pita berubah sepanjang rumah.
- */
+/** Carved frieze band between wall top and roof underside. */
 function addFrieze(g, name, len, P, mats, underside) {
   const { halfWidth: hw, wallTop } = P.derived;
   const t = P.body.wallThickness;
@@ -318,9 +304,9 @@ export function createBody(P, mats, underside) {
   g.name = 'body';
   const { halfLength: hl, halfWidth: hw, wallTop, floorBottom, floorHalfWidth, floorHalfLength } = P.derived;
   const { floorY, wallThickness: t } = P.body;
-  const overlap = 0.03; // tanam sedikit ke atap
+  const overlap = 0.03; // sink slightly into the roof
 
-  // ---------------- Lantai + balok induk ----------------
+  // --- Floor + main beams ---
   g.add(box(floorHalfWidth * 2, floorY - floorBottom, floorHalfLength * 2, mats.floor, 0, (floorY + floorBottom) / 2, 0));
   const SB = P.floorBeams.sill;
   for (const sx of [-1, 1]) {
@@ -337,7 +323,7 @@ export function createBody(P, mats, underside) {
     );
   }
 
-  // ---------------- Dinding ----------------
+  // --- Walls ---
   for (const name of ['left', 'right', 'front', 'back']) {
     const wg = wallGroup(name, P);
     const openings = openingsFor(name, P);
@@ -347,7 +333,7 @@ export function createBody(P, mats, underside) {
 
     const shape = new THREE.Shape();
     if (isSide) {
-      // atas mengikuti sisi bawah atap
+      // top follows the roof underside
       const sgn = WALLS[name].sgn;
       const xw = (name === 'left' ? -1 : 1) * (hw - t / 2);
       shape.moveTo(-half, floorY);
@@ -368,26 +354,25 @@ export function createBody(P, mats, underside) {
     for (const o of openings) shape.holes.push(rectHole(o));
 
     const geo = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
-    geo.translate(0, 0, -t); // muka luar di z = 0
+    geo.translate(0, 0, -t); // outer face at z = 0
     const wall = shadowed(new THREE.Mesh(geo, mats.wall));
     wall.name = `wall_${name}`;
     wg.add(wall);
 
     for (const o of openings) addOpeningTrim(wg, o, P, mats);
     const grid = addFraming(wg, isSide ? len : len + t * 2, openings, P, mats);
-    addPanels(wg, name, grid, openings, mats);
+    addPanels(wg, name, grid, openings, mats, P);
     if (isSide) addFrieze(wg, name, len, P, mats, underside);
     g.add(wg);
   }
 
-  // Tiang sudut menutup pertemuan dinding
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       g.add(box(0.22, wallTop - floorY + 0.12, 0.22, mats.frame, sx * (hw - 0.06), (floorY + wallTop) / 2 + 0.04, sz * (hl - 0.06), BAND.triangles));
     }
   }
 
-  // ---------------- Gable ----------------
+  // --- Gables ---
   for (const sign of [-1, 1]) {
     const zFace = sign > 0 ? hl - t : -hl;
     const zProbe = sign * (hl - t / 2);
@@ -405,7 +390,7 @@ export function createBody(P, mats, underside) {
     shape.lineTo(inner, wallTop);
     shape.closePath();
     const geo = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
-    // UV ternormalisasi ke kotak gable -> satu tekstur papan ukir utuh
+    // normalized UVs: one carved board texture per gable
     const gh = Math.max(...top.map((p) => p[1])) - wallTop;
     const uvA = geo.attributes.uv;
     const pA = geo.attributes.position;
@@ -417,7 +402,7 @@ export function createBody(P, mats, underside) {
     g.add(gable);
   }
 
-  // ---------------- Ruang dalam gelap ----------------
+  // --- Dark interior ---
   const ih = wallTop - floorY - 0.02;
   const inner = new THREE.Mesh(new THREE.BoxGeometry((hw - t) * 2 - 0.02, ih, (hl - t) * 2 - 0.02), mats.interior);
   inner.position.set(0, floorY + ih / 2 + 0.005, 0);

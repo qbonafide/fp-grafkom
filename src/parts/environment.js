@@ -4,42 +4,35 @@ import { CSM } from 'three/addons/csm/CSM.js';
 import { buildGround } from '../textures/naturals.js';
 import { pbrParams } from '../textures/pbr.js';
 import { applyWeathering } from '../house/weathering.js';
+import { groundHeight, createTerrainGeometry } from '../village/terrain.js';
+
+export { groundHeight };
 
 /**
- * Lingkungan: langit fisik (model Preetham) + kubah awan prosedural,
- * environment map (PMREM) dari langit, matahari dengan cascaded shadow maps,
- * tanah bergelombang ber-PBR, kabut tipis, dan preset waktu (pagi/siang/sore).
- *
- * Arah: +Z = utara (rumah menghadap utara), -X = timur, +X = barat.
- * Azimut matahari diukur dari +Z ke arah +X (derajat).
+ * Environment: physical sky (Preetham), procedural clouds, PMREM environment
+ * map, cascaded shadow maps, terrain and time-of-day presets.
+ * Sun azimuth is measured from +Z toward +X (degrees).
  */
 
-/**
- * Preset waktu. Keduanya berkabut & redup (suasana pegunungan Toraja):
- *   light  : matahari (pagi) atau bulan (malam)
- *   fog    : kabut eksponensial pada objek + kubah kabut di cakrawala
- *   night  : langit Preetham diganti langit malam (gradasi, bintang, bulan)
- */
+/** Time presets (no fog): soft morning sun, or blue moonlight with a night sky. */
 export const TIMES = {
   pagi: {
-    elev: 10, az: 282, color: '#e9e0d4', intensity: 0.8,
-    turbidity: 10, rayleigh: 3.2, mie: 0.02, mieG: 0.86,
-    exposure: 0.25, env: 0.7, hemi: 0.15,
-    fog: '#b3b7b3', fogDensity: 0.027, fogDome: 0.85, fogHeight: 0.32,
-    cloudCover: 0.4, cloudBright: 0.95, night: false, shadowRadius: 6,
+    elev: 13, az: 285, color: '#ffcf9c', intensity: 1.1,
+    turbidity: 7, rayleigh: 2.6, mie: 0.005, mieG: 0.72,
+    exposure: 0.42, env: 0.85, hemi: 0.18,
+    fog: '#c9c4ba', fogDome: 0, fogHeight: 0.2,
+    cloudCover: 0.5, cloudBright: 0.95, night: false, shadowRadius: 5,
   },
   malam: {
     elev: 38, az: 140, color: '#b4c6e6', intensity: 0.85,
     turbidity: 2, rayleigh: 1, mie: 0.005, mieG: 0.8,
     exposure: 1.35, env: 0.5, hemi: 0.55,
-    fog: '#283244', fogDensity: 0.019, fogDome: 0.9, fogHeight: 0.28,
+    fog: '#283244', fogDome: 0, fogHeight: 0.2,
     cloudCover: 0.48, cloudBright: 0.12, night: true, shadowRadius: 4,
   },
 };
 
-// ---------------------------------------------------------------------------
-// Awan: kubah setengah bola, densitas dari fBm yang diproyeksikan ke bidang
-// ---------------------------------------------------------------------------
+// --- Clouds: hemisphere with projected fBm density ---
 function createClouds() {
   const geo = new THREE.SphereGeometry(900, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2);
   const mat = new THREE.ShaderMaterial({
@@ -59,7 +52,7 @@ function createClouds() {
       void main() {
         vDir = normalize(position);
         vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        gl_Position = p.xyww;   // selalu di bidang jauh
+        gl_Position = p.xyww; // always at the far plane
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime, uCover, uBright;
@@ -82,7 +75,6 @@ function createClouds() {
         vec2 uv = d.xz / (d.y + 0.12) * 1.6 + vec2(uTime * 0.004, uTime * 0.0015);
         float base = fbm(uv);
         float dens = smoothstep(uCover, uCover + 0.28, base);
-        // sisi menghadap matahari lebih terang, bagian tebal lebih gelap
         float thick = smoothstep(uCover + 0.1, uCover + 0.5, fbm(uv * 1.7 + 3.0));
         float sunSide = pow(max(dot(d, uSunDir), 0.0), 6.0);
         vec3 lit = mix(vec3(0.93, 0.94, 0.97), uSunColor, 0.35);
@@ -99,11 +91,7 @@ function createClouds() {
   return mesh;
 }
 
-// ---------------------------------------------------------------------------
-// Kubah atmosfer: kabut di cakrawala (langit & awan tidak terkena kabut
-// bawaan three.js), dan pada malam hari menjadi langit malam bergradasi
-// dengan bintang & bulan.
-// ---------------------------------------------------------------------------
+// --- Atmosphere dome: horizon haze by day, night sky with stars and moon ---
 function createAtmosphere() {
   const geo = new THREE.SphereGeometry(850, 48, 24);
   const mat = new THREE.ShaderMaterial({
@@ -139,7 +127,6 @@ function createAtmosphere() {
           gl_FragColor = vec4(uFogColor, fogA);
           return;
         }
-        // langit malam: gradasi + bintang + bulan berhalo
         vec3 sky = mix(uHorizon, uZenith, pow(max(d.y, 0.0), 0.55));
         vec3 cell = floor(d * 420.0);
         float star = step(0.9975, h3(cell)) * h3(cell + 7.0) * smoothstep(0.08, 0.35, d.y);
@@ -158,42 +145,14 @@ function createAtmosphere() {
   return mesh;
 }
 
-// ---------------------------------------------------------------------------
-// Tanah: rata & sedikit tidak rata di sekitar kampung, bergelombang di jauh
-// ---------------------------------------------------------------------------
-export function groundHeight(x, z) {
-  const r = Math.hypot(x, z * 0.8);
-  const far = THREE.MathUtils.smoothstep(r, 22, 110);
-  const n =
-    Math.sin(x * 0.045 + 1.3) * Math.cos(z * 0.038 - 0.7) * 2.2 +
-    Math.sin(x * 0.11 - z * 0.07) * 0.8 +
-    Math.sin(x * 0.9 + z * 1.3) * Math.sin(z * 0.7 - x * 0.4) * 0.035;
-  return n * far + Math.sin(x * 0.9 + z * 1.3) * Math.sin(z * 0.7 - x * 0.4) * 0.03 - 0.02;
-}
-
 function createGround(material) {
-  const size = 420;
-  const seg = 200;
-  const geo = new THREE.PlaneGeometry(size, size, seg, seg);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    pos.setY(i, groundHeight(x, z));
-    uv.setXY(i, x, -z); // UV dalam meter
-  }
-  geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, material);
+  const ground = new THREE.Mesh(createTerrainGeometry(), material);
   ground.name = 'tanah';
   ground.receiveShadow = true;
   return ground;
 }
 
-// ---------------------------------------------------------------------------
-// Lingkungan studio (latar putih, untuk render pembanding dengan referensi)
-// ---------------------------------------------------------------------------
+// --- Studio environment (white background for comparison renders) ---
 function createStudio(scene) {
   const group = new THREE.Group();
   group.name = 'environment';
@@ -237,9 +196,7 @@ function createStudio(scene) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Lingkungan utama
-// ---------------------------------------------------------------------------
+// --- Main environment ---
 export function createEnvironment({ scene, renderer, camera, studio = false }) {
   if (studio) return createStudio(scene);
 
@@ -247,7 +204,6 @@ export function createEnvironment({ scene, renderer, camera, studio = false }) {
   group.name = 'environment';
   scene.add(group);
 
-  // --- Langit ---
   const sky = new Sky();
   sky.name = 'langit';
   sky.scale.setScalar(1000);
@@ -259,23 +215,22 @@ export function createEnvironment({ scene, renderer, camera, studio = false }) {
   group.add(clouds);
   sky.renderOrder = -3;
 
-  // cahaya langit lemah (penting di malam hari agar bentuk tetap terbaca)
+  // weak sky light so shapes stay readable at night
   const hemi = new THREE.HemisphereLight(0x8fa4c4, 0x2a261d, 0);
   group.add(hemi);
 
-  // --- Tanah ---
   const groundSet = buildGround();
-  for (const t of [groundSet.map, groundSet.normalMap, groundSet.ormMap]) t.repeat.set(1 / 4, 1 / 4); // tile 4 m
-  const groundMat = applyWeathering(new THREE.MeshStandardMaterial(pbrParams(groundSet)), { dirt: 0, fade: 0.05, moss: 0.25, mossColor: 0x5d6a3b });
+  for (const t of [groundSet.map, groundSet.normalMap, groundSet.ormMap]) t.repeat.set(1 / 4, 1 / 4);
+  const groundMat = applyWeathering(new THREE.MeshStandardMaterial({ ...pbrParams(groundSet), vertexColors: true }), { dirt: 0, fade: 0.05, moss: 0.25, mossColor: 0x5d6a3b });
   const ground = createGround(groundMat);
   group.add(ground);
 
-  // --- Matahari: cascaded shadow maps ---
+  // Sun: cascaded shadow maps
   const csm = new CSM({
     camera,
     parent: scene,
-    cascades: 3,
-    maxFar: 140,
+    cascades: 2,
+    maxFar: 90,
     mode: 'practical',
     shadowMapSize: 2048,
     lightDirection: new THREE.Vector3(-1, -1, -1).normalize(),
@@ -289,7 +244,7 @@ export function createEnvironment({ scene, renderer, camera, studio = false }) {
     l.shadow.radius = 3;
   }
 
-  // --- Environment map dari langit + awan + pantulan tanah ---
+  // Environment map from sky + clouds + ground
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
   const envGround = new THREE.Mesh(
@@ -310,7 +265,7 @@ export function createEnvironment({ scene, renderer, camera, studio = false }) {
     scene.environment = rt.texture;
   }
 
-  scene.fog = new THREE.FogExp2(new THREE.Color('#b8bbb6'), 0.02);
+  scene.fog = null;
 
   const state = { time: 'pagi', azimuth: TIMES.pagi.az, elev: TIMES.pagi.elev };
   const sunDir = new THREE.Vector3();
@@ -346,17 +301,15 @@ export function createEnvironment({ scene, renderer, camera, studio = false }) {
     au.uNight.value = T.night ? 1 : 0;
     au.uMoonDir.value.copy(sunDir);
     hemi.intensity = T.hemi;
-    scene.fog.color.set(T.fog);
-    scene.fog.density = T.fogDensity;
     renderer.toneMappingExposure = T.exposure;
     scene.environmentIntensity = T.env;
-    envDirty = true; // dibangun ulang di update(), paling sering tiap 150 ms
+    envDirty = true; // rebuilt in update(), at most every 150 ms
   }
   let envDirty = true;
   let lastEnv = -1e9;
 
   const done = new WeakSet();
-  /** Pasang shader CSM pada material, dirantai dengan hook pelapukan. */
+  /** Add CSM shader code to a material, chained with the weathering hook. */
   function setupMaterial(mat) {
     if (!mat || done.has(mat) || !mat.isMeshStandardMaterial) return;
     done.add(mat);
@@ -403,7 +356,7 @@ export function createEnvironment({ scene, renderer, camera, studio = false }) {
       applySun();
       this.onTimeChange?.(TIMES[name]);
     },
-    /** Dipanggil setiap preset waktu berubah (main.js: lampu malam). */
+    /** Called when the time preset changes (night lamp in main.js). */
     onTimeChange: null,
     setSunAzimuth(deg) {
       state.azimuth = deg;
@@ -411,6 +364,14 @@ export function createEnvironment({ scene, renderer, camera, studio = false }) {
     },
     setShadows(on) {
       for (const l of csm.lights) l.castShadow = on;
+    },
+    setShadowQuality(size) {
+      for (const l of csm.lights) {
+        if (l.shadow.mapSize.x === size) continue;
+        l.shadow.map?.dispose();
+        l.shadow.map = null;
+        l.shadow.mapSize.set(size, size);
+      }
     },
     setupMaterials,
     update(dt) {

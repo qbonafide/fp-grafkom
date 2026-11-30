@@ -141,7 +141,7 @@
       align-items: baseline;
     }
 
-    /* Switch — elemen <label> agar seluruh track bisa diklik untuk toggle */
+    /* Switch: a <label> so the whole track is clickable */
     .switch {
       position: relative;
       display: block;
@@ -205,7 +205,7 @@
       border-color: rgba(244, 234, 217, 0.2);
     }
 
-    /* Tombol segmen (preset waktu & kamera) */
+    /* Segmented buttons (time, camera, quality) */
     .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
     .seg.seg-2 { grid-template-columns: repeat(2, 1fr); }
     .seg button {
@@ -297,26 +297,46 @@
         </div>
       </div>
 
+      <div class="slider-block mode-block">
+        <div class="slider-head"><label>Mode kamera</label></div>
+        <div class="seg seg-2">
+          <button type="button" data-mode="third">Third person</button>
+          <button type="button" data-mode="orbit">Orbit</button>
+        </div>
+      </div>
+
       <div class="slider-block">
-        <div class="slider-head"><label>Kamera</label></div>
+        <div class="slider-head"><label>Preset kamera (orbit)</label></div>
         <div class="seg seg-2">
           <button type="button" data-view="hero">Referensi</button>
           <button type="button" data-view="tanduk">Tanduk</button>
           <button type="button" data-view="ukiran">Ukiran</button>
+          <button type="button" data-view="jalan">Jalan kampung</button>
           <button type="button" data-view="drone">Drone</button>
+          <button type="button" data-view="kampung">Kampung</button>
+        </div>
+      </div>
+
+      <div class="slider-block">
+        <div class="slider-head"><label>Kualitas</label></div>
+        <div class="seg seg-2">
+          <button type="button" data-quality="low">Rendah</button>
+          <button type="button" data-quality="high">Tinggi</button>
         </div>
       </div>
 
       <div class="btn-row">
-        <button type="button" id="btn-reset">Reset camera</button>
+        <button type="button" id="btn-reset">Reset posisi</button>
       </div>
     </div>
   </aside>
 
   <div id="hint">
-    <span><kbd>drag</kbd> orbit</span>
+    <span><kbd>W A S D</kbd> / <kbd>panah</kbd> jalan</span>
+    <span><kbd>Shift</kbd> lari</span>
+    <span><kbd>Spasi</kbd> lompat</span>
+    <span><kbd>drag</kbd> putar kamera</span>
     <span><kbd>scroll</kbd> zoom</span>
-    <span><kbd>right click</kbd> pan</span>
   </div>
 
   <script type="module" src="/src/main.js"></script>

@@ -9,20 +9,18 @@ export function shadowed(mesh) {
   return mesh;
 }
 
+/** Current build detail level. low = LOD version (no bevels, fewer segments). */
+export const detail = { low: false };
+
 let tintRnd = mulberry32(12345);
-/** Atur ulang PRNG variasi warna (per rumah, agar deterministik). */
+/** Reset the color-variation PRNG (per house, deterministic). */
 export function resetTint(seed) {
   tintRnd = mulberry32(seed);
 }
 
 /**
- * UV balok:
- *  - uv  (meter): U searah sumbu terpanjang balok -> serat kayu mengikuti
- *    panjang balok; muka ujung (normal searah sumbu panjang) ditandai
- *    endGrain = 1 agar shader menggambar lingkar tahun.
- *  - uv1 (pita ukir): U = panjang / (8 x tinggi muka), V = posisi melintang
- *    0..1 yang dipetakan ke pita ke-`strip` pada atlas pita (8 pita).
- *  - color: variasi warna kecil per elemen (tiap balok sedikit berbeda).
+ * Beam attributes: uv in meters along the longest axis (wood grain), endGrain
+ * flag on end faces, uv1 for the carved band atlas, per-beam color tint.
  */
 function boxAttributes(g, dims, strip) {
   const pos = g.attributes.position;
@@ -72,32 +70,26 @@ function boxAttributes(g, dims, strip) {
   return g;
 }
 
-/**
- * Balok/papan dengan bevel kecil di semua tepi, supaya tepi menangkap cahaya
- * (kotak bersudut tajam terlihat seperti mainan). Bevel ±1,5 cm.
- * @param {number} strip  indeks pita ukir (dipakai bila material = pita)
- */
+/** Box with small beveled edges so edges catch the light. */
 export function bevelBox(w, h, d, strip = 3) {
+  if (detail.low) return boxAttributes(new THREE.BoxGeometry(w, h, d), [w, h, d], strip);
   const r = Math.min(0.015, Math.min(w, h, d) * 0.3);
   return boxAttributes(new RoundedBoxGeometry(w, h, d, 1, r), [w, h, d], strip);
 }
 
-/** Kotak sejajar sumbu, posisi = pusat. `strip` = pita ukir bila berpita. */
+/** Axis-aligned box centered at (x, y, z). */
 export function box(w, h, d, material, x, y, z, strip = 3) {
   const m = new THREE.Mesh(bevelBox(w, h, d, strip), material);
   m.position.set(x, y, z);
   return shadowed(m);
 }
 
-/** Kotak dari y0 sampai y1 (lebih mudah dibaca untuk tiang). */
+/** Vertical box from y0 to y1. */
 export function column(size, y0, y1, material, x, z) {
   return box(size, y1 - y0, size, material, x, (y0 + y1) / 2, z);
 }
 
-/**
- * Balok berpenampang w x h yang membentang dari p0 ke p1.
- * Sumbu panjang = local Z; local Y dijaga sedekat mungkin ke atas dunia.
- */
+/** Beam of section w x h spanning p0 -> p1. */
 export function beamBetween(p0, p1, w, h, material, extend = 0) {
   const a = new THREE.Vector3(...p0);
   const b = new THREE.Vector3(...p1);
@@ -108,15 +100,10 @@ export function beamBetween(p0, p1, w, h, material, extend = 0) {
   return shadowed(m);
 }
 
-/**
- * Umpak batu: batu kali persegi membulat yang tidak beraturan, bidang atas
- * agak rata (tempat tiang berdiri), bagian bawah tertanam ke tanah.
- * Dibuat dari kubus bersegmen yang "di-bulatkan" sebagian ke bola, lalu
- * diberi benjolan acak dan dipipihkan.
- */
+/** Irregular river stone footing with a flat top, partly buried. */
 export function stoneGeometry(width, height, seed) {
   const rnd = mulberry32(seed);
-  let g = new THREE.BoxGeometry(1, 1, 1, 5, 3, 5);
+  let g = detail.low ? new THREE.BoxGeometry(1, 1, 1, 2, 1, 2) : new THREE.BoxGeometry(1, 1, 1, 5, 3, 5);
   g.deleteAttribute('normal');
   g.deleteAttribute('uv');
   g = mergeVertices(g);
@@ -131,17 +118,16 @@ export function stoneGeometry(width, height, seed) {
   const n = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    // setengah jalan antara kubus dan bola -> sudut membulat
+    // blend cube toward sphere for rounded corners
     n.copy(v).normalize().multiplyScalar(0.62);
     v.lerp(n, 0.45);
     for (const l of lumps) v.addScaledVector(l.dir, l.amp * Math.max(0, v.clone().normalize().dot(l.dir)) ** 2);
     v.x += (rnd() - 0.5) * 0.025;
     v.z += (rnd() - 0.5) * 0.025;
-    // atas lebih kecil dari bawah (meruncing sedikit) + miring tak beraturan
     const k = 1 - 0.18 * (v.y + 0.5);
     v.x = v.x * k + skewX * (v.y + 0.5) * 0.3;
     v.z = v.z * k + skewZ * (v.y + 0.5) * 0.3;
-    if (v.y > 0.36) v.y = 0.36 + (v.y - 0.36) * 0.15; // bidang atas rata
+    if (v.y > 0.36) v.y = 0.36 + (v.y - 0.36) * 0.15; // flat top
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   g.computeBoundingBox();
@@ -151,7 +137,7 @@ export function stoneGeometry(width, height, seed) {
   g.scale(width / (bb.max.x - bb.min.x), (height + sink) / (bb.max.y - bb.min.y), width / (bb.max.z - bb.min.z));
   g.translate(0, -sink, 0);
   g.computeVertexNormals();
-  // UV proyeksi kotak (meter) menurut sumbu normal dominan
+  // box-projected UVs in meters
   const nrm = g.attributes.normal;
   const uv = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {

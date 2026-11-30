@@ -1,13 +1,6 @@
 /**
- * Tekstur PBR alami (semua dapat di-tile, skala dalam meter):
- *   kayu lapuk      512²  = 1 m x 1 m, serat searah U (panjang balok)
- *   sirap bambu     1024² = 2 m x 2 m, baris sirap searah V (menuruni atap)
- *   bilah plafon    512²  = 1 m x 1 m, bilah bambu sisi bawah atap
- *   tepi atap       512x128 = 1 m x tebal atap, lapisan bambu bertumpuk
- *   batu            512²  = 0,6 m, batu kali gelap berlichen
- *
- * Loop per piksel ditulis tanpa alokasi objek (penting untuk kecepatan);
- * penurunan normal/AO/roughness dikerjakan di GPU oleh finalizeSurface().
+ * Natural tileable PBR textures (wood, bamboo shingles, stone, ground, paving).
+ * Pixel loops avoid allocations; normal/AO/roughness are derived on the GPU.
  */
 import { createSurface, finalizeSurface, fbmField, sampleField } from './pbr.js';
 import { mulberry32 } from './noise.js';
@@ -18,10 +11,7 @@ const hex = (h) => {
 };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/**
- * Isi albedo & height per piksel. fn(o, u, v, x, y) menulis ke o[0..3]
- * (r, g, b 0..255, height 0..1) — satu array dipakai ulang untuk semua piksel.
- */
+/** Fill albedo + height per pixel; fn writes [r, g, b, height] into o. */
 function writePixels(s, fn) {
   const { w, h } = s;
   const A = s.A.createImageData(w, h);
@@ -49,7 +39,7 @@ function writePixels(s, fn) {
   s.H.putImageData(H, 0, 0);
 }
 
-/** Kayu lapuk: serat memanjang, lingkar tahun terpotong, retak sepanjang serat. */
+/** Weathered wood: grain along U, rings, cracks. */
 export function buildWood({ seed = 1, light = '#8b7259', mid = '#5f4a38', dark = '#382a1f', greyAmount = 0.45 } = {}) {
   const N = 512;
   const s = createSurface(N, N);
@@ -74,13 +64,12 @@ export function buildWood({ seed = 1, light = '#8b7259', mid = '#5f4a38', dark =
     r += (Dr - r) * t2;
     g += (Dg - g) * t2;
     bl += (Db - bl) * t2;
-    const t3 = greyAmount * clamp01(b * 1.4 - 0.2); // lapuk keabu-abuan
+    const t3 = greyAmount * clamp01(b * 1.4 - 0.2);
     o[0] = r + (Gr - r) * t3;
     o[1] = g + (Gg - g) * t3;
     o[2] = bl + (Gb - bl) * t3;
     o[3] = 0.62 - ring * 0.22 + (f - 0.5) * 0.35;
   });
-  // retak memanjang searah serat
   const rnd = mulberry32(seed * 31 + 5);
   for (let k = 0; k < 7; k++) {
     const y0 = rnd() * N;
@@ -112,16 +101,12 @@ export function buildWood({ seed = 1, light = '#8b7259', mid = '#5f4a38', dark =
   });
 }
 
-/**
- * Sirap bambu atap: lapisan belahan bambu bertumpuk, menebal ke tepi bawah
- * tiap baris, ujung terpotong kasar, warna abu-cokelat lapuk, lumut & lichen.
- */
+/** Layered split-bamboo roof shingles with moss and lichen (2 m tile). */
 export function buildRoofShingles({ seed = 7 } = {}) {
   const N = 1024;
-  const rows = 16; // 2 m / 16 = 12,5 cm per baris (lapisan bambu tipis)
+  const rows = 16;
   const rowH = N / rows;
   const rnd = mulberry32(seed);
-  // per baris: peta x -> bilah (awal, lebar, nada)
   const start = new Float32Array(rows * N);
   const width = new Float32Array(rows * N);
   const tone = new Float32Array(rows * N);
@@ -139,7 +124,7 @@ export function buildRoofShingles({ seed = 7 } = {}) {
     }
   }
   const moss = fbmField(256, seed + 3, 4, 5, 0.55);
-  const grain = fbmField(512, seed + 4, 3, 3, 0.5, 8); // serat bambu searah V
+  const grain = fbmField(512, seed + 4, 3, 3, 0.5, 8);
   const lichen = fbmField(256, seed + 5, 24, 2, 0.5);
   const [C1r, C1g, C1b] = hex('#5a5349');
   const [C2r, C2g, C2b] = hex('#7b6f5d');
@@ -153,7 +138,7 @@ export function buildRoofShingles({ seed = 7 } = {}) {
     const r = ((y / rowH) | 0) % rows;
     const k = r * N + x;
     const tn = tone[k];
-    const ragged = (tn - 0.5) * 0.35; // ujung bambu terpotong tidak rata
+    const ragged = (tn - 0.5) * 0.35;
     const t = Math.min(1, ((y % rowH) / rowH) * (1 + ragged));
     const a = clamp01((x - start[k]) / width[k]);
     const cyl = Math.sqrt(Math.max(0, 1 - (2 * a - 1) * (2 * a - 1)));
@@ -194,10 +179,10 @@ export function buildRoofShingles({ seed = 7 } = {}) {
   });
 }
 
-/** Bilah bambu sisi bawah atap (plafon haluan). */
+/** Bamboo slats for the roof underside. */
 export function buildRoofUnderside({ seed = 17 } = {}) {
   const N = 512;
-  const slat = 17; // ±3,3 cm
+  const slat = 17;
   const rnd = mulberry32(seed);
   const tones = Float32Array.from({ length: Math.ceil(N / slat) + 1 }, () => rnd());
   const grain = fbmField(256, seed, 3, 3, 0.5, 0.08);
@@ -221,13 +206,12 @@ export function buildRoofUnderside({ seed = 17 } = {}) {
   return finalizeSurface(s, { normalStrength: 2.5, bevel: 1, aoRadius: 3, roughBase: 0.8, roughGroove: 0.15, wrap: true });
 }
 
-/** Tepi tebal atap: lapisan bambu bertumpuk, ujung-ujung bilah terlihat. */
+/** Thick roof edge: stacked bamboo ends. */
 export function buildRoofRim({ seed = 23 } = {}) {
   const W = 512;
   const H = 128;
   const layers = 6;
   const rnd = mulberry32(seed);
-  // per lapis: peta x -> bilah
   const st = new Float32Array(layers * W).fill(-1);
   const wd = new Float32Array(layers * W);
   const tn = new Float32Array(layers * W);
@@ -272,7 +256,7 @@ export function buildRoofRim({ seed = 23 } = {}) {
   return finalizeSurface(s, { normalStrength: 2.5, bevel: 1, aoRadius: 3, roughBase: 0.88, roughGroove: 0.1, wrap: true });
 }
 
-/** Batu kali gelap dengan bintik, ceruk, dan lichen pucat. */
+/** Dark river stone with lichen. */
 export function buildStone({ seed = 41 } = {}) {
   const N = 512;
   const big = fbmField(128, seed, 3, 5, 0.55);
@@ -298,10 +282,7 @@ export function buildStone({ seed = 41 } = {}) {
   return finalizeSurface(s, { normalStrength: 6, bevel: 1, aoRadius: 6, aoStrength: 2.5, roughBase: 0.82, roughGroove: 0.15, wrap: true, grooveDarken: 0.3 });
 }
 
-/**
- * Tanah halaman padat: tanah liat cokelat-abu, kerikil tersebar, retak halus,
- * bercak rumput kering. 1024² = 4 m x 4 m.
- */
+/** Packed earth with pebbles (4 m tile). */
 export function buildGround({ seed = 61 } = {}) {
   const N = 1024;
   const big = fbmField(256, seed, 4, 5, 0.55);
@@ -318,7 +299,7 @@ export function buildGround({ seed = 61 } = {}) {
     let r = C1r + (C2r - C1r) * t;
     let g = C1g + (C2g - C1g) * t;
     let bl = C1b + (C2b - C1b) * t;
-    const d = clamp01((sampleField(dry, 256, u, v) - 0.6) * 4) * 0.55; // rumput kering tipis
+    const d = clamp01((sampleField(dry, 256, u, v) - 0.6) * 4) * 0.55;
     r += (Dr - r) * d;
     g += (Dg - g) * d;
     bl += (Db - bl) * d;
@@ -327,13 +308,13 @@ export function buildGround({ seed = 61 } = {}) {
     o[2] = bl;
     o[3] = 0.35 + b * 0.25 + f * 0.15;
   });
-  // kerikil: bentuk membulat abu-abu dengan bayangan kontak
+  // pebbles
   const rnd = mulberry32(seed * 3 + 1);
   for (let k = 0; k < 900; k++) {
     const x = rnd() * N;
     const y = rnd() * N;
-    const r = 1 + rnd() ** 4 * 8; // kebanyakan butir kecil
-    const g = 62 + rnd() * 48; // abu-cokelat gelap, bukan putih
+    const r = 1 + rnd() ** 4 * 8;
+    const g = 62 + rnd() * 48;
     const warm = 0.9 + rnd() * 0.12;
     const rot = rnd() * Math.PI;
     for (const [ox, oy] of [[0, 0], [N, 0], [-N, 0], [0, N], [0, -N]]) {
@@ -342,7 +323,7 @@ export function buildGround({ seed = 61 } = {}) {
       s.A.beginPath();
       s.A.ellipse(x + ox + r * 0.25, y + oy + r * 0.25, r * 1.15, r * 0.9, rot, 0, Math.PI * 2);
       s.A.fill();
-      s.A.fillStyle = `rgba(${g * warm},${g * 0.95},${g * 0.86},0.85)`; // sebagian tertutup debu
+      s.A.fillStyle = `rgba(${g * warm},${g * 0.95},${g * 0.86},0.85)`;
       s.A.beginPath();
       s.A.ellipse(x + ox, y + oy, r, r * 0.78, rot, 0, Math.PI * 2);
       s.A.fill();
@@ -356,4 +337,67 @@ export function buildGround({ seed = 61 } = {}) {
     }
   }
   return finalizeSurface(s, { normalStrength: 3, bevel: 1, aoRadius: 5, aoStrength: 2.5, roughBase: 0.9, roughGroove: 0.08, wrap: true, grooveDarken: 0.25 });
+}
+
+/** Cut-stone paving in running bond (2 m tile). */
+export function buildPaving({ seed = 83 } = {}) {
+  const N = 1024;
+  const rows = 9;
+  const rowH = N / rows;
+  const rnd = mulberry32(seed);
+  // stone edges per row, closing exactly at N so it tiles
+  const rowEdges = [];
+  const rowTones = [];
+  for (let r = 0; r < rows; r++) {
+    const offset = rnd() * 120;
+    const edges = [offset];
+    let x = offset;
+    while (x < N + offset - 90) {
+      x += 110 + rnd() * 170;
+      edges.push(Math.min(x, N + offset));
+    }
+    edges[edges.length - 1] = N + offset;
+    rowEdges.push(edges);
+    rowTones.push(edges.map(() => rnd()));
+  }
+  const fine = fbmField(512, seed + 1, 40, 3, 0.6);
+  const blot = fbmField(256, seed + 2, 6, 4, 0.55);
+  const [C1r, C1g, C1b] = hex('#6f6a61');
+  const [C2r, C2g, C2b] = hex('#948d80');
+  const [Mr, Mg, Mb] = hex('#3c4528');
+  const gap = 7;
+  const s = createSurface(N, N);
+  writePixels(s, (o, u, v, x, y) => {
+    const r = Math.min(rows - 1, (y / rowH) | 0);
+    const edges = rowEdges[r];
+    let xx = x;
+    if (xx < edges[0]) xx += N;
+    let k = 0;
+    while (k < edges.length - 2 && xx >= edges[k + 1]) k++;
+    const sx0 = edges[k];
+    const sx1 = edges[k + 1];
+    const ty = y - r * rowH;
+    const dEdge = Math.min(xx - sx0, sx1 - xx, ty, rowH - ty);
+    const inStone = dEdge > gap / 2;
+    const pillow = Math.sqrt(clamp01((dEdge - gap / 2) / 26));
+    const f = sampleField(fine, 512, u, v);
+    const b = sampleField(blot, 256, u, v);
+    if (!inStone) {
+      // joint: dark soil and moss
+      const m = 0.5 + 0.5 * b;
+      o[0] = 45 + (Mr - 45) * m;
+      o[1] = 40 + (Mg - 40) * m;
+      o[2] = 32 + (Mb - 32) * m;
+      o[3] = 0.12;
+      return;
+    }
+    const tone = rowTones[r][k];
+    const t = clamp01(tone * 0.8 + (f - 0.5) * 0.5 + (b - 0.5) * 0.3);
+    const edgeDark = 0.82 + 0.18 * pillow;
+    o[0] = (C1r + (C2r - C1r) * t) * edgeDark;
+    o[1] = (C1g + (C2g - C1g) * t) * edgeDark;
+    o[2] = (C1b + (C2b - C1b) * t) * edgeDark;
+    o[3] = 0.35 + 0.5 * pillow + (f - 0.5) * 0.12;
+  });
+  return finalizeSurface(s, { normalStrength: 4, bevel: 1, aoRadius: 5, aoStrength: 2.4, roughBase: 0.82, roughGroove: 0.15, wrap: true, grooveDarken: 0.35 });
 }
