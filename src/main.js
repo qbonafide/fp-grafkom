@@ -17,7 +17,7 @@ import { getPBRMaterials } from './house/pbrMaterials.js';
 import { createStreet } from './village/street.js';
 import { houseColliders } from './village/layout.js';
 import { HOUSES, STREET } from './village/plan.js';
-import { ThirdPerson } from './player/thirdPerson.js';
+// import { ThirdPerson } from './player/thirdPerson.js';
 
 // Startup timings (window.__tongkonan.timings)
 const T0 = performance.now();
@@ -79,19 +79,23 @@ if (!STUDIO) {
   environment.setupMaterials(street);
 
   // spawn on the street, facing the main house
-  player = new ThirdPerson({ scene, camera, controls, spawn: new THREE.Vector3(0, 0, STREET.z + 1), heading: Math.PI });
-  const hc = HOUSES.map(houseColliders);
-  player.setColliders({ boxes: hc.flatMap((c) => c.boxes), floors: hc.flatMap((c) => c.floors) });
-  player.character.traverse((o) => o.isMesh && environment.setupMaterials(o));
-  player.enable();
+  // player = new ThirdPerson({ scene, camera, controls, spawn: new THREE.Vector3(0, 0, STREET.z + 1), heading: Math.PI });
+  if (player) {
+    const hc = HOUSES.map(houseColliders);
+    player.setColliders({ boxes: hc.flatMap((c) => c.boxes), floors: hc.flatMap((c) => c.floors) });
+    player.character.traverse((o) => o.isMesh && environment.setupMaterials(o));
+    player.enable();
+  }
 }
 
 // --- Village (built incrementally), vegetation, props ---
+const SHOW_WORLD = false; // false = houses + paving only (no vegetation/props)
 let village = null;
 let vegetation = null;
 function populateVillage() {
   village = buildVillage({ parent: scene, mainHigh: tongkonan, onBuilt: (r) => environment.setupMaterials(r) });
   window.__tongkonan.village = village;
+  if (!SHOW_WORLD) return;
   setTimeout(async () => {
     const veg = createVegetation(village.plan, quality.level);
     const props = createProps(village.plan, getPBRMaterials());
