@@ -1,4 +1,4 @@
-/** Procedural interior textures: woven bamboo/mat, oriental rug, striped cloth. */
+/** Procedural interior textures: woven bamboo/mat, Toraja pandan mat, striped cloth. */
 import { createSurface, finalizeSurface } from './pbr.js';
 import { mulberry32 } from './noise.js';
 
@@ -36,98 +36,95 @@ export function buildWeave({ seed = 1, colors = ['#b98d54', '#a67a45', '#c79c62'
   return finalizeSurface(s, { normalStrength: 1.6, aoRadius: 5, aoStrength: 1.2, roughBase: 0.72, wrap: true, grooveDarken: 0.4 });
 }
 
-/** Oriental rug: navy field, medallion, floral lattice, layered red borders. */
+/**
+ * Toraja pandan mat (reference/karpet_toraja.png): pale sage strips plaited on
+ * the diagonal; the twill direction flips in large squares, which reads as a
+ * lattice of diamonds. A denser straw band crosses near one fringed end.
+ */
 export function buildRug({ seed = 5 } = {}) {
   const W = 1024;
   const H = 832;
   const s = createSurface(W, H);
   const { A } = s;
   const rnd = mulberry32(seed);
-  const RED = '#6e1a1e';
-  const NAVY = '#171d33';
-  const CREAM = '#b9a684';
-  const GOLD = '#94703a';
-  const TEAL = '#39555a';
+  const STRAW = ['#c3c6a2', '#bec29c', '#c8c9a7', '#babd97']; // sun-bleached pandan
+  const BAND = ['#d6c27e', '#cdb671', '#dccb8d']; // fresher, yellower strips
+  const c = 9; // strip width in pixels (~2.7 cm)
+  const P = 11; // strips per diamond side
+  const bandU = [0.17, 0.25]; // band across the mat, parallel to the fringed ends
 
-  const rect = (inset, col) => {
-    A.fillStyle = col;
-    A.fillRect(inset, inset, W - inset * 2, H - inset * 2);
-  };
-  const flower = (x, y, r, petal, core) => {
-    A.fillStyle = petal;
-    for (let k = 0; k < 8; k++) {
-      const a = (k * Math.PI) / 4;
-      A.beginPath();
-      A.ellipse(x + Math.cos(a) * r * 0.6, y + Math.sin(a) * r * 0.6, r * 0.42, r * 0.22, a, 0, Math.PI * 2);
-      A.fill();
-    }
-    A.fillStyle = core;
-    A.beginPath();
-    A.arc(x, y, r * 0.3, 0, Math.PI * 2);
-    A.fill();
-  };
-  const diamond = (x, y, rx, ry, col) => {
-    A.fillStyle = col;
-    A.beginPath();
-    A.moveTo(x, y - ry);
-    A.lineTo(x + rx, y);
-    A.lineTo(x, y + ry);
-    A.lineTo(x - rx, y);
-    A.closePath();
-    A.fill();
-  };
-  /** Evenly spaced motifs along a rectangular border. */
-  const border = (inset, step, fn) => {
-    const w = W - inset * 2;
-    const h = H - inset * 2;
-    const nx = Math.round(w / step);
-    const ny = Math.round(h / step);
-    for (let i = 0; i <= nx; i++) for (const y of [inset, H - inset]) fn(inset + (w * i) / nx, y, i);
-    for (let i = 1; i < ny; i++) for (const x of [inset, W - inset]) fn(x, inset + (h * i) / ny, i);
-  };
-
-  rect(0, RED);
-  rect(16, CREAM);
-  rect(20, NAVY);
-  border(34, 26, (x, y, k) => diamond(x, y, 9, 9, k % 2 ? GOLD : CREAM));
-  rect(48, CREAM);
-  rect(52, RED);
-  border(92, 62, (x, y, k) => flower(x, y, 27, k % 2 ? CREAM : GOLD, k % 2 ? NAVY : TEAL));
-  rect(132, CREAM);
-  rect(136, NAVY);
-  border(150, 24, (x, y) => diamond(x, y, 7, 7, GOLD));
-  rect(164, RED);
-  rect(168, NAVY);
-
-  A.save();
-  A.beginPath();
-  A.rect(168, 168, W - 336, H - 336);
-  A.clip();
-  for (let j = 0; j < 14; j++) {
-    for (let i = 0; i < 18; i++) {
-      const x = 168 + i * 42 + (j % 2) * 21;
-      const y = 168 + j * 40;
-      flower(x, y, 14, [RED, TEAL, GOLD, CREAM][(i * 3 + j * 5) % 4], CREAM);
-    }
-  }
-  const cx = W / 2;
-  const cy = H / 2;
-  const medallion = [[230, 190, CREAM], [222, 183, RED], [176, 144, GOLD], [170, 138, NAVY], [104, 84, CREAM], [98, 78, RED]];
-  for (const [a, b, col] of medallion) diamond(cx, cy, a, b, col);
-  flower(cx, cy, 58, CREAM, GOLD);
-  for (const [dx, dy] of [[130, 0], [-130, 0], [0, 106], [0, -106]]) flower(cx + dx, cy + dy, 20, GOLD, CREAM);
-  A.restore();
-
-  // knotted pile: fine rows with slight color noise
-  s.H.fillStyle = '#909090';
+  A.fillStyle = '#b2b28f';
+  A.fillRect(0, 0, W, H);
+  s.H.fillStyle = '#5c5c5c'; // shallow gaps: the weave is tight
   s.H.fillRect(0, 0, W, H);
-  for (let y = 0; y < H; y += 3) {
-    A.fillStyle = `rgba(0,0,0,${0.05 + rnd() * 0.16})`;
-    A.fillRect(0, y, W, 1);
-    s.H.fillStyle = '#606060';
-    s.H.fillRect(0, y, W, 1);
+
+  // per-strip colour: each strip keeps its shade along its whole length
+  const n = Math.ceil((W + H) / c) + 4;
+  const shadeA = Array.from({ length: n * 2 }, () => (rnd() * STRAW.length) | 0);
+  const shadeB = Array.from({ length: n * 2 }, () => (rnd() * STRAW.length) | 0);
+
+  // strips run at 45 degrees: cell (i, j) in the rotated grid
+  const k = Math.SQRT1_2;
+  for (let j = -n; j < n; j++) {
+    for (let i = -n; i < n; i++) {
+      // cell centre in image space
+      const cx = W / 2 + (i + 0.5) * c * k - (j + 0.5) * c * k;
+      const cy = H / 2 + (i + 0.5) * c * k + (j + 0.5) * c * k;
+      if (cx < -c || cy < -c || cx > W + c || cy > H + c) continue;
+      const flip = (Math.floor(i / P) + Math.floor(j / P)) & 1;
+      // 3/1 twill in one square, 1/3 in the next: one strip direction dominates per square
+      const alongA = ((i + j) & 3) < (flip ? 3 : 1);
+      const u = cx / W;
+      const inBand = u > bandU[0] && u < bandU[1];
+      const pal = inBand ? BAND : STRAW;
+      const col = pal[(alongA ? shadeA[j + n] : shadeB[i + n]) % pal.length];
+      A.save();
+      A.translate(cx, cy);
+      A.rotate(Math.PI / 4);
+      const [rw, rh] = alongA ? [c + 0.4, c - 0.6] : [c - 0.6, c + 0.4];
+      A.fillStyle = col;
+      A.fillRect(-rw / 2, -rh / 2, rw, rh);
+      // strips facing one way catch more light: this makes the diamonds
+      A.fillStyle = alongA ? "rgba(255,252,232,0.2)" : "rgba(78,74,44,0.2)";
+      A.fillRect(-rw / 2, -rh / 2, rw, rh);
+      A.fillStyle = `rgba(60,50,25,${rnd() * 0.06})`;
+      A.fillRect(-rw / 2, -rh / 2, rw, rh);
+      // rounded strip: lighter along its centre line
+      s.H.save();
+      s.H.translate(cx, cy);
+      s.H.rotate(Math.PI / 4);
+      s.H.fillStyle = '#787878';
+      s.H.fillRect(-rw / 2, -rh / 2, rw, rh);
+      s.H.fillStyle = alongA ? '#e0e0e0' : '#c8c8c8';
+      if (alongA) s.H.fillRect(-rw / 2, -rh / 4, rw, rh / 2);
+      else s.H.fillRect(-rw / 4, -rh / 2, rw / 2, rh);
+      s.H.restore();
+      A.restore();
+    }
   }
-  return finalizeSurface(s, { normalStrength: 0.8, aoStrength: 0.6, roughBase: 0.9, roughGroove: 0.1, grooveDarken: 0.1 });
+
+  // band edges: a single strip laid across on each side
+  for (const u of bandU) {
+    A.fillStyle = 'rgba(70,58,28,0.35)';
+    A.fillRect(u * W - 1.5, 0, 3, H);
+  }
+  // folded hem along the long sides, slightly darker and worn
+  for (const y of [0, H - 10]) {
+    A.fillStyle = 'rgba(80,70,40,0.28)';
+    A.fillRect(0, y, W, 10);
+  }
+  // faint discoloration from use
+  for (let q = 0; q < 26; q++) {
+    const x = rnd() * W;
+    const y = rnd() * H;
+    const r = 40 + rnd() * 120;
+    const g = A.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${rnd() < 0.5 ? '90,80,40' : '230,225,190'},0.08)`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    A.fillStyle = g;
+    A.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  return finalizeSurface(s, { normalStrength: 0.6, aoRadius: 3, aoStrength: 0.3, roughBase: 0.82, grooveDarken: 0.05 });
 }
 
 /** Blue mattress cloth: tileable stripes and zigzags. */

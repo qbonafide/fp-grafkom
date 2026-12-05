@@ -11,6 +11,7 @@ import { createFrontOrnaments } from './parts/kabongo.js';
 import { createInterior } from './parts/interior.js';
 import { shadowed, resetTint, detail } from './util.js';
 import { mergeStaticMeshes } from '../geometry/merge.js';
+import { measureParts } from '../info/picker.js';
 
 /** Build one Tongkonan house from parameters (see houseParams.js). */
 export function buildHouse(overrides = {}) {
@@ -46,6 +47,9 @@ export function buildHouse(overrides = {}) {
   const ornaments = createFrontOrnaments(P);
   root.add(body, substructure, stair, tulakSomba, ornaments);
 
+  // part bounding boxes for click info, measured while the parts still exist
+  const partBoxes = measureParts(root);
+
   // merge per building: one mesh per material
   mergeStaticMeshes(root);
 
@@ -57,7 +61,7 @@ export function buildHouse(overrides = {}) {
   root.scale.setScalar(P.scale ?? 1);
 
   detail.low = false;
-  root.userData = { params: P, surface, parts: { roof, body, substructure, stair, tulakSomba, ornaments } };
+  root.userData = { params: P, partBoxes, surface, parts: { roof, body, substructure, stair, tulakSomba, ornaments } };
   if (interior) {
     Object.assign(root.userData, {
       interior,

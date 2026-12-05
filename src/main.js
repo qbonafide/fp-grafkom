@@ -18,7 +18,10 @@ import { createStreet } from './village/street.js';
 import { houseColliders } from './village/layout.js';
 import { HOUSES, STREET } from './village/plan.js';
 import { createInteriors } from './village/interiors.js';
-import { ThirdPerson } from './player/thirdPerson.js';
+import { ThirdPerson, pushOutOfBoxes } from './player/thirdPerson.js';
+import { createStreetLamps } from './village/lamps.js';
+import { createPicker } from './info/picker.js';
+import { createInspector } from './info/inspect.js';
 
 // Startup timings (window.__tongkonan.timings)
 const T0 = performance.now();
@@ -27,10 +30,12 @@ const mark = (k) => (timings[k] = Math.round(performance.now() - T0));
 
 // --- Renderer ---
 const container = document.getElementById('app');
+// the canvas fills its container (the stage between the side panel and the controls)
+const size = () => [Math.max(1, container.clientWidth), Math.max(1, container.clientHeight)];
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setSize(...size());
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap; // soft edges via shadow.radius
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -43,7 +48,7 @@ setTextureRenderer(renderer); // procedural textures are baked on the GPU
 const STUDIO = new URLSearchParams(location.search).has('studio');
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(CAMERA.fov, window.innerWidth / window.innerHeight, CAMERA.near, CAMERA.far);
+const camera = new THREE.PerspectiveCamera(CAMERA.fov, size()[0] / size()[1], CAMERA.near, CAMERA.far);
 camera.position.set(...CAMERA.position);
 
 camera.layers.enable(AO_SKIP_LAYER);
@@ -74,18 +79,27 @@ mark('mainHouse');
 
 // --- Paved street & third-person player (studio mode: house + orbit only) ---
 let player = null;
+let street = null;
+let lamps = null;
 if (!STUDIO) {
-  const street = createStreet();
+  street = createStreet();
   scene.add(street);
   environment.setupMaterials(street);
 
+  lamps = createStreetLamps();
+  scene.add(lamps.group);
+  environment.setupMaterials(lamps.group);
+
   // spawn on the street, facing the main house
-  player = new ThirdPerson({ scene, camera, controls, spawn: new THREE.Vector3(0, 0, STREET.z + 1), heading: Math.PI });
+  player = new ThirdPerson({ scene, camera, controls, spawn: new THREE.Vector3(0, 0, STREET.z + 1), heading: Math.PI, dom: renderer.domElement });
+  player.onToggleView = () => setMode(camMode.value === 'first' ? 'third' : 'first');
+  player.character.userData.info = 'pakaian';
   const hc = HOUSES.map(houseColliders);
   player.setColliders({
     boxes: hc.flatMap((c) => c.boxes),
     floors: hc.flatMap((c) => c.floors),
     rooms: hc.flatMap((c) => c.rooms),
+    circles: lamps.colliders,
   });
   player.character.traverse((o) => o.isMesh && environment.setupMaterials(o));
   player.enable();
@@ -94,12 +108,13 @@ if (!STUDIO) {
 // --- Village (built incrementally), vegetation, props ---
 let village = null;
 let vegetation = null;
+let props = null;
 function populateVillage() {
   village = buildVillage({ parent: scene, mainHigh: tongkonan, onBuilt: (r) => environment.setupMaterials(r) });
   window.__tongkonan.village = village;
   setTimeout(async () => {
     const veg = createVegetation(village.plan, quality.level);
-    const props = createProps(village.plan, getPBRMaterials());
+    props = createProps(village.plan, getPBRMaterials());
     environment.setupMaterials(veg);
     environment.setupMaterials(props);
     // precompile shaders first to avoid a hitch when they appear
@@ -107,7 +122,7 @@ function populateVillage() {
     await precompile(props);
     scene.add(veg, props);
     vegetation = veg;
-    player?.setColliders({ circles: veg.userData.colliders ?? [] });
+    player?.setColliders({ circles: [...(veg.userData.colliders ?? []), ...(lamps?.colliders ?? [])] });
     window.__tongkonan.vegetation = vegetation;
     setQuality(quality.level);
     mark('vegetation');
@@ -115,10 +130,8 @@ function populateVillage() {
 }
 
 // --- Furnished interiors: shown for the nearest house, with one shared lamp ---
-const interiors = createInteriors({
-  scene,
-  getHouse: (i) => (HOUSES[i].main ? tongkonan : village?.lods[i].levels.find((l) => l.object.userData.interior)?.object),
-});
+const getHouse = (i) => (HOUSES[i].main ? tongkonan : village?.lods[i].levels.find((l) => l.object.userData.interior)?.object);
+const interiors = createInteriors({ scene, getHouse });
 
 // --- Night lamp: warm interior glow + light at the side door ---
 const lamp = new THREE.PointLight(0xffa65a, 0, 7, 2);
@@ -127,6 +140,7 @@ scene.add(lamp);
 function applyNight(T) {
   const night = !!T?.night;
   interiors.setNight(night);
+  lamps?.setNight(night);
   lamp.intensity = night ? 5 : 0;
   scene.traverse((o) => {
     if (o.isMesh && o.material?.name === 'interior') {
@@ -159,7 +173,6 @@ function rebuild(overrides = {}) {
 }
 
 // --- Post-processing: MSAA render -> GTAO -> bloom -> ACES + sRGB ---
-const size = () => [window.innerWidth, window.innerHeight];
 const [w0, h0] = size();
 const composerTarget = new THREE.WebGLRenderTarget(w0, h0, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, composerTarget);
@@ -191,29 +204,32 @@ function precompile(object) {
 }
 
 // --- Camera modes & named views ---
-// 'third' = third person (default), 'orbit' = free orbit + presets
-const camMode = { value: player ? 'third' : 'orbit' };
+// 'third' = third person (default), 'first' = first person, 'orbit' = free orbit + presets
+const camMode = { value: player ? 'third' : 'orbit', onChange: null };
 function setMode(m) {
   if (!player) m = 'orbit';
   camMode.value = m;
-  if (m === 'third') {
+  if (m === 'orbit') {
+    if (player?.active) {
+      player.disable();
+      setView('hero', true);
+    }
+  } else {
     controls.enableDamping = true;
-    player.enable();
-  } else if (player?.active) {
-    player.disable();
-    setView('hero', true);
+    player.setView(m);
+    if (!player.active) player.enable();
   }
   environment.onResize();
-  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === camMode.value));
+  camMode.onChange?.(m);
 }
 
 function setView(name, keepMode = false) {
   const v = CAMERA.views[name];
   if (!v) return false;
-  if (!keepMode && camMode.value === 'third') {
+  if (!keepMode && camMode.value !== 'orbit') {
     player.disable();
     camMode.value = 'orbit';
-    document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === 'orbit'));
+    camMode.onChange?.('orbit');
   }
   camera.fov = v.fov ?? CAMERA.fov;
   camera.updateProjectionMatrix();
@@ -230,7 +246,7 @@ function setQuality(level) {
   const low = level === 'low';
   renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio, 2));
   composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(...size());
   gtao.enabled = !low;
   bloom.enabled = !low;
   environment.setShadowQuality?.(low ? 1024 : 2048);
@@ -242,9 +258,42 @@ mark('beforeQuality');
 setQuality(quality.level);
 mark('quality');
 
-setupUI({ camera, controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player });
+// --- Click a part of a house (or a lamp, a tree, the character) for information ---
+const TREE_NAMES = new Set(['bambu', 'pisang', 'palem', 'batangPohon']);
+const picker = createPicker({
+  camera,
+  dom: renderer.domElement,
+  getMainHouse: () => tongkonan,
+  getSpots: () => props?.userData.spots ?? [],
+  getTargets: () => [
+    village?.group ?? tongkonan,
+    street,
+    lamps?.group,
+    props,
+    player?.active && player.view === 'third' ? player.character : null,
+    ...(vegetation?.children.filter((o) => TREE_NAMES.has(o.name)) ?? []),
+  ].filter(Boolean),
+  onPick: (res) => ui.showInfo(res),
+});
+scene.add(picker.outline);
 
-window.addEventListener('resize', () => {
+const ui = setupUI({ camera, controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player, picker });
+
+// --- Walk up to an object: F shows its information, E sits on seats ---
+const inspector = player
+  ? createInspector({
+      player,
+      camera,
+      picker,
+      getHouses: () => HOUSES.map((_, i) => getHouse(i)),
+      getSpots: () => props?.userData.spots ?? [],
+      getLamps: () => lamps?.group.children ?? [],
+      getTrees: () => vegetation?.userData.colliders ?? [],
+      showInfo: (res) => ui.showInfo(res),
+    })
+  : null;
+
+function onResize() {
   const [w, h] = size();
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -253,7 +302,8 @@ window.addEventListener('resize', () => {
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(w, h);
   environment.onResize();
-});
+}
+new ResizeObserver(onResize).observe(container);
 
 // --- Render loop ---
 const clock = new THREE.Clock();
@@ -264,6 +314,9 @@ function animate() {
   player?.update(dt);
   controls.update();
   player?.afterControls(dt);
+  inspector?.update(dt);
+  // orbit: the free camera may not end up inside walls or roofs either
+  if (camMode.value === 'orbit' && player) pushOutOfBoxes(player.boxes, controls.target, camera.position, 0.25);
   interiors.update(dt, player?.active ? player.pos : camera.position, player);
   environment.update(dt);
   aoCamera.position.copy(camera.position);
@@ -310,4 +363,4 @@ window.addEventListener('beforeunload', () => {
 
 // Debug handle (also used by dev/shoot.mjs)
 mark('mainJsEnd');
-window.__tongkonan = { timings, scene, camera, renderer, controls, tongkonan, environment, setView, rebuild, composer, gtao, bloom, village, vegetation, setQuality, player, setMode, interiors };
+window.__tongkonan = { timings, scene, camera, renderer, controls, tongkonan, environment, setView, rebuild, composer, gtao, bloom, village, vegetation, setQuality, player, setMode, interiors, picker, lamps, camMode, inspector };

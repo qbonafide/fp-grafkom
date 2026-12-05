@@ -53,6 +53,13 @@ export function createInteriors({ scene, getHouse }) {
         lamp.position.set(wx, base + (ly - 0.12) * s, wz);
       }
 
+      // wardrobe doors (opened with E, see info/inspect.js)
+      const w = interior.userData.wardrobe;
+      if (w) {
+        w.angle += ((w.open ? 1 : 0) - w.angle) * (1 - Math.exp(-7 * dt));
+        for (const d of w.doors) d.rotation.y = d.userData.openAngle * w.angle;
+      }
+
       if (!door) return;
       let open = false;
       if (player?.active) {
