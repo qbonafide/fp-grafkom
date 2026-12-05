@@ -53,7 +53,7 @@ export function getInteriorMaterials() {
     red: std({ color: 0xa10f26, roughness: 0.72, ...both }),
     cushion: std({ color: 0xb3141c, roughness: 0.8 }),
     linen: std({ color: 0x8d7454, roughness: 0.95, ...both }),
-    fringe: std({ color: 0xc9bb9c, roughness: 1, ...both }),
+    fringe: std({ color: 0xb9b58c, roughness: 1, ...both }),
     pot: std({ color: 0xdedad0, roughness: 0.45 }),
     soil: std({ color: 0x2a1d13, roughness: 1 }),
     leaf: std({ color: 0x2f6b2c, roughness: 0.5, ...both }),

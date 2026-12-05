@@ -57,6 +57,9 @@ export function houseColliders(item) {
   B(side * wx, S.landingZ, whx, D.width / 2, floorY + D.sill + D.height, w1, CAM_ONLY);
   B(0, 0, hw, hl, w0 - 0.1, L.floor, CAM_ONLY);
   B(0, 0, hw, hl, wallTop - 0.05, w1, CAM_ONLY);
+  // roof space (stays below the roof surface, which drops toward the eaves)
+  B(0, 0, hw, hl, w1 - 0.05, w1 + 0.3, CAM_ONLY);
+  B(0, 0, 1.5, hl, w1 - 0.05, P.roof.ridgeMinY - 0.9, CAM_ONLY);
 
   // indoor floor (reaching the landing) and small ramps over the door sill
   F(0, 0, hw + P.body.floorOverhang + 0.02, hl, floorY);

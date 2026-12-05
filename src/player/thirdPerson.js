@@ -23,6 +23,8 @@ const CAM_MIN = 0.15; // never reaches the target (the view direction would be l
 
 // Orbit limits outdoors and indoors (indoors: closer, and may look up at the roof)
 const CAM_OUT = { minDistance: 2.2, maxDistance: 14, maxPolarAngle: Math.PI * 0.49 };
+const EYE_FIRST = 1.6; // eye height in first person
+const LOOK_SPEED = 0.0042; // radians per pixel of mouse drag
 const CAM_IN = { minDistance: 1, maxDistance: 3.6, maxPolarAngle: Math.PI * 0.64 };
 
 const KEYMAP = {
@@ -59,7 +61,7 @@ function floorHeight(f, x, z) {
  * test in the box's local space). Returns 1 on a miss or when p is inside b;
  * when p is only inside the padding, the padding is ignored.
  */
-function segmentHit(b, p, q, pad) {
+export function segmentHit(b, p, q, pad) {
   const [px, pz] = toLocal(b, p.x, p.z);
   const [qx, qz] = toLocal(b, q.x, q.z);
   let t0 = -Infinity;
@@ -82,6 +84,49 @@ function segmentHit(b, p, q, pad) {
   if (t0 > t1 || t1 < 0) return 1;
   if (t0 < 0) return pad > 0 ? segmentHit(b, p, q, 0) : 1;
   return Math.min(1, t0);
+}
+
+/** Is point p inside box b grown by pad? */
+function insideBox(b, p, pad) {
+  if (p.y < b.bottom - pad || p.y > b.top + pad) return false;
+  const [lx, lz] = toLocal(b, p.x, p.z);
+  return Math.abs(lx) < b.hx + pad && Math.abs(lz) < b.hz + pad;
+}
+
+/** Distance along the unit ray o + t*dir where it leaves box b grown by pad. */
+function exitDistance(b, o, dir, pad) {
+  const [ox, oz] = toLocal(b, o.x, o.z);
+  const [qx, qz] = toLocal(b, o.x + dir.x, o.z + dir.z);
+  let t1 = Infinity;
+  for (const [p, d, lo, hi] of [
+    [ox, qx - ox, -b.hx - pad, b.hx + pad],
+    [o.y, dir.y, b.bottom - pad, b.top + pad],
+    [oz, qz - oz, -b.hz - pad, b.hz + pad],
+  ]) {
+    if (Math.abs(d) < 1e-9) continue;
+    t1 = Math.min(t1, Math.max((lo - p) / d, (hi - p) / d));
+  }
+  return t1;
+}
+
+/**
+ * Orbit camera: if the camera ends up inside a solid (wall, roof space, ...),
+ * move it back along the view ray until it is outside again. The camera can
+ * still look into a house through the open door, never through a wall.
+ */
+export function pushOutOfBoxes(boxes, target, cam, pad) {
+  const dir = new THREE.Vector3().subVectors(cam, target);
+  let d = dir.length();
+  if (d < 1e-6) return;
+  dir.divideScalar(d);
+  const p = new THREE.Vector3();
+  for (let i = 0; i < 12; i++) {
+    p.copy(target).addScaledVector(dir, d);
+    const b = boxes.find((bx) => bx.cam && insideBox(bx, p, pad));
+    if (!b) break;
+    d = exitDistance(b, target, dir, pad) + 0.02;
+  }
+  cam.copy(target).addScaledVector(dir, d);
 }
 
 /** Push circle (x, z, r) out of a rotated box. */
@@ -124,7 +169,7 @@ function resolveBox(p, b, r) {
 }
 
 export class ThirdPerson {
-  constructor({ scene, camera, controls, spawn, heading = 0 }) {
+  constructor({ scene, camera, controls, spawn, heading = 0, dom = null }) {
     this.scene = scene;
     this.camera = camera;
     this.controls = controls;
@@ -146,6 +191,24 @@ export class ThirdPerson {
     this.active = false;
     this.time = 0;
     this.spawn = { pos: spawn.clone(), heading };
+    this.view = 'third'; // or 'first'
+    this.seat = null; // { pos, heading, h, floor, back } while sitting
+    this.yaw = heading; // first person look direction
+    this.pitch = 0;
+    this.onToggleView = null; // V key, handled by main.js
+
+    // first person: drag to look around (a plain click stays a click)
+    let last = null;
+    dom?.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) last = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('pointerup', () => (last = null));
+    dom?.addEventListener('pointermove', (e) => {
+      if (!last || !this.active || this.view !== 'first') return;
+      this.yaw -= (e.clientX - last.x) * LOOK_SPEED;
+      this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - (e.clientY - last.y) * LOOK_SPEED));
+      last = { x: e.clientX, y: e.clientY };
+    });
 
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
@@ -174,6 +237,7 @@ export class ThirdPerson {
   }
 
   onKey(e, down) {
+    if (e.code === 'KeyV' && down && !e.repeat && this.active) this.onToggleView?.();
     const k = KEYMAP[e.code];
     if (!k || !this.active) return;
     // keep Space/arrows from pressing focused panel buttons
@@ -185,14 +249,29 @@ export class ThirdPerson {
 
   enable() {
     this.active = true;
-    this.character.visible = true;
+    const first = this.view === 'first';
+    this.character.visible = !first;
     const c = this.controls;
     c.enablePan = false;
     c.autoRotate = false;
+    c.enabled = !first; // first person turns the camera itself
     Object.assign(c, this.room ? CAM_IN : CAM_OUT);
-    this.camera.fov = 55;
+    this.camera.fov = first ? 70 : 55;
     this.camera.updateProjectionMatrix();
-    this.placeCameraBehind();
+    if (first) {
+      this.yaw = this.heading;
+      this.pitch = -0.08;
+      this.afterControls(0);
+    } else {
+      this.placeCameraBehind();
+    }
+  }
+
+  /** 'third' or 'first'. */
+  setView(view) {
+    if (this.view === 'first' && view !== 'first') this.heading = this.yaw;
+    this.view = view;
+    if (this.active) this.enable();
   }
 
   disable() {
@@ -200,6 +279,7 @@ export class ThirdPerson {
     this.keys = {};
     this.character.visible = false;
     const c = this.controls;
+    c.enabled = true;
     c.enablePan = true;
     c.minDistance = CAMERA.minDistance;
     c.maxDistance = CAMERA.maxDistance;
@@ -236,14 +316,38 @@ export class ThirdPerson {
     Object.assign(this.controls, room ? CAM_IN : CAM_OUT);
   }
 
+  /** Sit down: seat = { pos (floor point, world), heading, h (seat height above it), floor (sitting on the floor) }. */
+  sit(seat) {
+    if (this.seat) return;
+    this.seat = { ...seat, back: this.pos.clone() };
+    this.vel.set(0, 0, 0);
+    this.heading = seat.heading;
+    if (this.view === 'first') {
+      this.yaw = seat.heading;
+      this.pitch = -0.15;
+    }
+  }
+
+  /** Stand up where the player was before sitting down. */
+  standUp() {
+    if (!this.seat) return;
+    this.pos.copy(this.seat.back);
+    this.seat = null;
+    this.vel.set(0, 0, 0);
+  }
+
   respawn() {
+    this.seat = null;
     this.pos.copy(this.spawn.pos);
     this.pos.y = groundAt(this.pos.x, this.pos.z);
     this.vel.set(0, 0, 0);
     this.heading = this.spawn.heading;
+    this.yaw = this.heading;
+    this.pitch = -0.08;
     this.room = null;
     Object.assign(this.controls, CAM_OUT);
-    this.placeCameraBehind();
+    if (this.view === 'first') this.afterControls(0);
+    else this.placeCameraBehind();
   }
 
   update(dt) {
@@ -251,8 +355,30 @@ export class ThirdPerson {
     this.time += dt;
     const K = this.keys;
 
+    // sitting: any movement key stands up again
+    if (this.seat) {
+      if (K.f || K.b || K.l || K.r || K.jump) {
+        this.standUp();
+        K.jump = false;
+      } else {
+        this.pos.copy(this.seat.pos);
+        this.vel.set(0, 0, 0);
+        this.grounded = true;
+        this.updateRoom();
+        if (this.view !== 'first') this.heading = this.seat.heading;
+        this.character.position.copy(this.pos);
+        this.character.rotation.y = this.seat.heading;
+        animateCharacter(this.character, dt, 0, false, this.time, this.seat);
+        if (this.view !== 'first') this.followCamera();
+        return;
+      }
+    }
+
     // movement relative to the camera, projected on the ground
-    const fwd = new THREE.Vector3().subVectors(this.controls.target, this.camera.position);
+    const first = this.view === 'first';
+    const fwd = first
+      ? new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw))
+      : new THREE.Vector3().subVectors(this.controls.target, this.camera.position);
     fwd.y = 0;
     if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
     fwd.normalize();
@@ -342,7 +468,9 @@ export class ThirdPerson {
 
     // turn toward the movement direction
     const hv = Math.hypot(this.vel.x, this.vel.z);
-    if (hv > 0.3) {
+    if (first) {
+      this.heading = this.yaw;
+    } else if (hv > 0.3) {
       const target = Math.atan2(this.vel.x, this.vel.z);
       let d = target - this.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -350,12 +478,17 @@ export class ThirdPerson {
     }
     this.character.position.copy(this.pos);
     this.character.rotation.y = this.heading;
-    animateCharacter(this.character, dt, hv, !this.grounded, this.time);
+    animateCharacter(this.character, dt, hv, !this.grounded, this.time, null);
+    if (first) return; // the camera is placed in afterControls
+    this.followCamera();
+  }
 
-    // move the camera along with the character
+  /** Move the third person camera along with the character. */
+  followCamera() {
     // (indoors the target stays below the ceiling, e.g. when jumping on furniture)
     const eyeMax = this.room ? this.room.ceiling - CAM_PAD - 0.05 : Infinity;
-    const target = new THREE.Vector3(this.pos.x, Math.min(this.pos.y + EYE, eyeMax), this.pos.z);
+    const eyeH = this.seat ? this.seat.h + 0.62 : EYE;
+    const target = new THREE.Vector3(this.pos.x, Math.min(this.pos.y + eyeH, eyeMax), this.pos.z);
     this.camera.position.add(target).sub(this.controls.target);
     this.controls.target.copy(target);
     // restore the player's chosen camera distance
@@ -368,6 +501,20 @@ export class ThirdPerson {
   /** After controls.update(): keep the camera above ground and out of walls. */
   afterControls(dt) {
     if (!this.active) return;
+    if (this.view === 'first') {
+      // eyes at head height (kept below the ceiling indoors); the body radius
+      // keeps the near plane out of the walls, so no extra camera collision
+      const eyeMax = this.room ? this.room.ceiling - 0.15 : Infinity;
+      const eyeH = this.seat ? this.seat.h + 0.78 : EYE_FIRST;
+      const eye = new THREE.Vector3(this.pos.x, Math.min(this.pos.y + eyeH, eyeMax), this.pos.z);
+      const cp = Math.cos(this.pitch);
+      const look = eye.clone().add(new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp));
+      this.camera.position.copy(eye);
+      this.camera.lookAt(look);
+      this.controls.target.copy(look);
+      this.character.visible = false;
+      return;
+    }
     const cam = this.camera.position;
     const tgt = this.controls.target;
     this.wantDist = cam.distanceTo(tgt);

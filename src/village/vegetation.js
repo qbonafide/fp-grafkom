@@ -359,8 +359,8 @@ export function createVegetation(plan, quality = 'high') {
   bambooPos.push([STREET.x0 - 5, STREET.z - 9], [STREET.x1 + 4, STREET.z + 9], [-24, 4], [24, 27]);
   for (const [x, z] of bambooPos) if (!inBoxes(boxes, x, z, 1.5)) bambooMats.push(matrixAt(x, z, 0.85 + rnd() * 0.35, rnd() * 6.28));
   const colliders = [];
-  const addCol = (m, r) => colliders.push({ x: m.elements[12], z: m.elements[14], r });
-  bambooMats.forEach((m) => addCol(m, 0.75 * new THREE.Vector3().setFromMatrixScale(m).x));
+  const addCol = (m, r, kind) => colliders.push({ x: m.elements[12], z: m.elements[14], r, kind });
+  bambooMats.forEach((m) => addCol(m, 0.75 * new THREE.Vector3().setFromMatrixScale(m).x, 'bambu'));
   const bam = bambooClump(31);
   const bLeaf = leafMat(bambooLeafTexture(3), { key: 'bambooLeaf', amp: 0.006 });
   group.add(instanced(bam.trunk, barkMat, bambooMats, { name: 'bambu' }), instanced(bam.leaves, bLeaf, bambooMats, { name: 'daunBambu' }));
@@ -378,7 +378,7 @@ export function createVegetation(plan, quality = 'high') {
     } while ((inBoxes(boxes, x, z, 2) || inCourtyard(x, z)) && ++tries < 20);
     palmMats.push(matrixAt(x, z, 0.85 + rnd() * 0.3, rnd() * 6.28));
   }
-  palmMats.forEach((m) => addCol(m, 0.3));
+  palmMats.forEach((m) => addCol(m, 0.3, 'palem'));
   const palm = palmTree(53);
   const pLeaf = leafMat(palmFrondTexture(5), { key: 'palmLeaf', amp: 0.0035 });
   group.add(instanced(palm.trunk, barkMat, palmMats, { name: 'palem' }), instanced(palm.leaves, pLeaf, palmMats, { name: 'pelepah' }));
@@ -394,7 +394,7 @@ export function createVegetation(plan, quality = 'high') {
       banMats.push(matrixAt(x, z, 0.9 + rnd() * 0.3, rnd() * 6.28));
     }
   }
-  banMats.forEach((m) => addCol(m, 0.28));
+  banMats.forEach((m) => addCol(m, 0.28, 'pisang'));
   const ban = bananaPlant(71);
   const bnLeaf = leafMat(bananaLeafTexture(7), { key: 'bananaLeaf', amp: 0.02 });
   group.add(instanced(ban.trunk, barkMat, banMats, { name: 'pisang' }), instanced(ban.leaves, bnLeaf, banMats, { name: 'daunPisang' }));
@@ -463,7 +463,7 @@ export function createVegetation(plan, quality = 'high') {
   forest.layers.set(AO_SKIP_LAYER);
   group.add(forest);
 
-  nearTree.forEach((t) => colliders.push({ x: t.x, z: t.z, r: t.s * 0.14 }));
+  nearTree.forEach((t) => colliders.push({ x: t.x, z: t.z, r: t.s * 0.14, kind: 'pohon' }));
   group.add(createGrass(plan, boxes, quality));
   group.userData.colliders = colliders;
   return group;

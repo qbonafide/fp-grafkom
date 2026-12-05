@@ -324,8 +324,14 @@ function spring(s, target, dt, k = 85, damp = 11) {
 }
 
 /** Animate legs, arms and body from speed and airborne state. */
-export function animateCharacter(ch, dt, speed, airborne, t) {
+export function animateCharacter(ch, dt, speed, airborne, t, seat = null) {
   const u = ch.userData;
+  // sitting blends in over ~0.3 s; floor = legs stretched out on a mat
+  u.sitW = (u.sitW ?? 0) + ((seat ? 1 : 0) - (u.sitW ?? 0)) * Math.min(1, dt * 7);
+  if (seat) u.lastSeat = seat;
+  const sw8 = u.sitW;
+  const st = u.lastSeat;
+  const onFloor = st?.floor;
   const walk = Math.min(1, speed / 3.2); // 0 idle .. 1 walk
   const run = Math.max(0, Math.min(1, (speed - 3.6) / 2.8)); // 0 walk .. 1 run
   u.phase += dt * (3.6 + speed * 1.75);
@@ -338,8 +344,10 @@ export function animateCharacter(ch, dt, speed, airborne, t) {
     const s = i === 0 ? sw : -sw;
     const hip = airborne ? -0.5 + i * 0.3 : s * legAmp;
     const kn = airborne ? 0.95 - i * 0.3 : Math.max(0, -Math.cos(u.phase + (i ? Math.PI : 0))) * (legAmp * 1.4 + run * 0.6) + 0.04;
-    leg.rotation.x = lerp(leg.rotation.x, hip, f);
-    knee.rotation.x = lerp(knee.rotation.x, kn, f);
+    const sitHip = onFloor ? -1.42 : -1.5;
+    const sitKnee = onFloor ? (i ? 0.25 : 0.7) : 1.45 + (i ? -0.1 : 0.05);
+    leg.rotation.x = lerp(leg.rotation.x, hip + (sitHip - hip) * sw8, f);
+    knee.rotation.x = lerp(knee.rotation.x, kn + (sitKnee - kn) * sw8, f);
   });
 
   // arms: straight at the sides, swinging from the shoulder opposite to the legs
@@ -354,17 +362,24 @@ export function animateCharacter(ch, dt, speed, airborne, t) {
       tx = -0.35;
       tz = side * 0.35;
     }
+    // seated: hands resting on the thighs (or on the mat behind, on the floor)
+    if (sw8 > 0.01) {
+      tx += ((onFloor ? 0.35 : -0.42) - tx) * sw8;
+      tz += (side * (onFloor ? 0.22 : 0.12) - tz) * sw8;
+    }
     arm.rotation.x = spring(sp.sx, tx, dt);
     arm.rotation.z = spring(sp.sz, tz, dt);
-    elbow.rotation.x = spring(sp.el, -0.03, dt, 70, 10); // straight elbow
+    elbow.rotation.x = spring(sp.el, -0.03 + ((onFloor ? -0.05 : -0.95) + 0.03) * sw8, dt, 70, 10); // straight elbow when standing
     wrist.rotation.x = lerp(wrist.rotation.x, 0, f * 0.5);
   });
 
   // body: bob, breathing, lean when running
   const bob = airborne ? 0 : Math.abs(Math.cos(u.phase)) * (0.04 * walk + 0.03 * run);
   const breathe = Math.sin(t * 1.8) * 0.007 * (1 - walk);
-  u.body.position.y = lerp(u.body.position.y, bob + breathe, f);
-  u.torso.rotation.x = lerp(u.torso.rotation.x, 0.04 * walk + 0.16 * run, f * 0.5);
+  // hips drop onto the seat (hip joint 0.92 above the feet when standing)
+  const sitY = st ? st.h + (onFloor ? 0.1 : 0.08) - 0.92 : 0;
+  u.body.position.y = lerp(u.body.position.y, bob + breathe + sitY * sw8, f);
+  u.torso.rotation.x = lerp(u.torso.rotation.x, 0.04 * walk + 0.16 * run + (onFloor ? -0.12 : 0.05) * sw8, f * 0.5);
   u.torso.rotation.y = lerp(u.torso.rotation.y, sw * 0.08 * walk, f);
   u.hips.rotation.y = lerp(u.hips.rotation.y, -sw * 0.06 * walk, f);
   u.hips.rotation.z = lerp(u.hips.rotation.z, (1 - walk) * Math.sin(t * 0.6) * 0.012, f * 0.3);

@@ -391,7 +391,7 @@ function addBed(g, L, M) {
   const rugD = 2.5;
   const rugZ = iz - shelf.hz * 2 - 0.02 - rugD / 2;
   g.add(floorSheet(rugW, rugD, M.rug, 0, y0 + 0.008, rugZ));
-  g.add(mesh(fringeGeometry(rugW, rugD, 0.1, 4), M.fringe, 0, y0 + 0.008, rugZ));
+  g.add(mesh(fringeGeometry(rugW, rugD, 0.17, 4), M.fringe, 0, y0 + 0.008, rugZ));
   g.add(floorSheet(1.75, 1.0, M.mat, -0.85 * m, y0 + 0.016, 1.35, 0.03, [1.75, 1]));
 
   const bh = bed.h - 0.05; // the quilt adds the rest
@@ -418,22 +418,60 @@ function addShelf(g, L, M) {
   g.add(box(0.3, 0.025, 0.2, M.metal, -0.5, top + 0.0125, shelf.z));
 }
 
+/** Wardrobe body: open box with a shelf, folded cloth and hanging clothes. */
 function addWardrobe(g, L, M) {
   const y0 = L.floor;
   const { x, z, hx, hz, h } = L.furniture.wardrobe;
   const face = x > 0 ? -1 : 1; // toward the room
-  const fx = x + face * hx;
-  g.add(box(hx * 2, h - 0.1, hz * 2, M.furniture, x, y0 + h / 2, z));
+  const t = 0.025;
+  g.add(box(t, h - 0.1, hz * 2, M.furniture, x - face * (hx - t / 2), y0 + h / 2, z)); // back
+  for (const s of [-1, 1]) g.add(box(hx * 2, h - 0.1, t, M.furniture, x, y0 + h / 2, z + s * (hz - t / 2))); // sides
+  g.add(box(hx * 2, t, hz * 2, M.furniture, x, y0 + h - 0.05 - t / 2, z)); // ceiling
+  g.add(box(hx * 2, t, hz * 2, M.furniture, x, y0 + 0.06, z)); // floor
   g.add(box(hx * 2 + 0.04, 0.05, hz * 2 + 0.06, M.plank, x, y0 + h - 0.025, z));
   g.add(box(hx * 2 - 0.04, 0.05, hz * 2 - 0.04, M.beam, x, y0 + 0.025, z));
-  for (const s of [-1, 1]) {
-    const dz = z + s * hz * 0.5;
-    g.add(box(0.02, h - 0.2, hz - 0.03, M.furniture, fx + face * 0.01, y0 + h / 2, dz));
-    for (const [cy, ch] of [[0.34, 0.5], [0.76, 0.28]]) {
-      g.add(box(0.015, h * ch - 0.06, hz - 0.17, M.plank, fx + face * 0.024, y0 + h * cy, dz));
+  const shelfY = y0 + h * 0.64;
+  g.add(box(hx * 2 - 0.04, 0.025, hz * 2 - 0.04, M.plank, x - face * 0.01, shelfY, z));
+
+  // folded cloth on the shelf: two stacks
+  const cloths = [M.red, M.linen, M.cushion, M.linen, M.red];
+  const inner = x - face * 0.02;
+  [[-0.22, 4], [0.24, 3]].forEach(([dz, n], k) => {
+    for (let i = 0; i < n; i++) {
+      g.add(box(0.34, 0.06, 0.36 - (i % 2) * 0.03, cloths[(i + k * 2) % cloths.length], inner, shelfY + 0.045 + i * 0.062, z + dz));
     }
-    g.add(mesh(new THREE.SphereGeometry(0.017, 10, 8), M.metal, fx + face * 0.04, y0 + h * 0.56, z + s * 0.045));
+  });
+  // hanging rod with clothes below the shelf
+  const rodY = shelfY - 0.09;
+  g.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, hz * 2 - 0.06, 10).rotateX(Math.PI / 2), M.metal, inner, rodY, z));
+  [[-0.32, M.red, 0.72], [-0.12, M.linen, 0.8], [0.08, M.cushion, 0.62], [0.3, M.linen, 0.7]].forEach(([dz, mat, len]) => {
+    g.add(box(0.36, len, 0.03, mat, inner, rodY - 0.02 - len / 2, z + dz));
+    g.add(box(0.012, 0.05, 0.012, M.metal, inner, rodY - 0.01, z + dz));
+  });
+  // woven basket on the floor of the wardrobe
+  g.add(mesh(new THREE.CylinderGeometry(0.17, 0.14, 0.24, 18), M.mat, inner, y0 + 0.19, z + 0.18));
+}
+
+/** Wardrobe doors, hinged at the outer edges (not merged: they open and close). */
+function wardrobeDoors(L, M) {
+  const y0 = L.floor;
+  const { x, z, hx, hz, h } = L.furniture.wardrobe;
+  const face = x > 0 ? -1 : 1;
+  const fx = x + face * hx;
+  const doors = [];
+  for (const s of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.name = 'pintuLemari';
+    const pz = z + s * (hz - 0.015);
+    pivot.position.set(fx + face * 0.01, 0, pz);
+    const dz = z + s * hz * 0.5 - pz;
+    pivot.add(box(0.02, h - 0.2, hz - 0.03, M.furniture, 0, y0 + h / 2, dz));
+    for (const [cy, ch] of [[0.34, 0.5], [0.76, 0.28]]) pivot.add(box(0.015, h * ch - 0.06, hz - 0.17, M.plank, face * 0.014, y0 + h * cy, dz));
+    pivot.add(mesh(new THREE.SphereGeometry(0.017, 10, 8), M.metal, face * 0.03, y0 + h * 0.56, z + s * 0.045 - pz));
+    pivot.userData.openAngle = -face * s * 1.75; // swings out into the room
+    doors.push(pivot);
   }
+  return doors;
 }
 
 function addChest(g, L, M) {
@@ -572,16 +610,21 @@ export function createInterior(P, underside) {
     addBedroom(g, L, P, M);
     addMainRoom(g, L, P, M);
     mergeStaticMeshes(g);
-    built.set(key, g.children.filter((o) => o.isMesh));
+    built.set(key, { meshes: g.children.filter((o) => o.isMesh), doors: wardrobeDoors(L, M) });
   }
   const out = new THREE.Group();
   out.name = 'isiRumah';
-  for (const src of built.get(key)) {
+  const src0 = built.get(key);
+  for (const src of src0.meshes) {
     const m = new THREE.Mesh(src.geometry, src.material);
     m.castShadow = src.castShadow;
     m.receiveShadow = src.receiveShadow;
     out.add(m);
   }
+  // each house gets its own doors (shared geometry), animated in village/interiors.js
+  const doors = src0.doors.map((d) => d.clone(true));
+  out.add(...doors);
+  out.userData.wardrobe = { doors, open: false, angle: 0 };
   out.visible = false; // shown for the nearest house only (village/interiors.js)
   return out;
 }

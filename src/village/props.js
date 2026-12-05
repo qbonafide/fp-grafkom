@@ -35,12 +35,15 @@ export function createProps(plan, mats) {
   group.name = 'detailHidup';
   const rnd = mulberry32(99);
 
+  const spots = []; // world boxes for click / F info
   const logs = [];
   for (const h of plan.houses) {
     if (rnd() < 0.3) continue;
     const s = h.params.scale ?? 1.12;
     // between the stilts
     const [cx, cz] = toWorld(h, 1.83 * s, -1.07 * s);
+    const gy = groundHeight(cx, cz);
+    spots.push({ key: 'kayuBakar', box: new THREE.Box3(new THREE.Vector3(cx - 0.55, gy, cz - 0.55), new THREE.Vector3(cx + 0.55, gy + 0.45, cz + 0.55)) });
     for (let row = 0; row < 3; row++) {
       for (let c = 0; c < 6 - row; c++) {
         const g = logGeometry(1.0, 0.06 + rnd() * 0.02, k2(h, row, c));
@@ -69,9 +72,13 @@ export function createProps(plan, mats) {
       const jar = new THREE.Mesh(jarGeometry(0.5 + rnd() * 0.2, 0.26 + rnd() * 0.06), clay);
       jar.position.set(x, groundHeight(x, z) - 0.02, z);
       jar.castShadow = jar.receiveShadow = true;
+      jar.userData.info = 'tempayanLuar';
+      const jy = groundHeight(x, z);
+      spots.push({ key: 'tempayanLuar', box: new THREE.Box3(new THREE.Vector3(x - 0.33, jy, z - 0.33), new THREE.Vector3(x + 0.33, jy + 0.72, z + 0.33)) });
       group.add(jar);
     }
   }
+  group.userData.spots = spots;
   return group;
 }
 
