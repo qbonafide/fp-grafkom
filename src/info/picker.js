@@ -61,7 +61,7 @@ export function interiorBoxes(P) {
   const rugZ = iz - L.furniture.shelf.hz * 2 - 0.02 - 1.25;
   add('karpet', around(0, rugZ, 1.68, 1.27, y0 - 0.05, y0 + 0.04));
   add('tikar', around(-0.85 * m, 1.35, 0.9, 0.55, y0 - 0.05, y0 + 0.05), { x: -0.85 * m, z: 1.35, h: 0.02, heading: (m * Math.PI) / 2, floor: true });
-  add('tikar', around(-0.1 * m, -2.95, 1.2, 0.85, y0 - 0.05, y0 + 0.1), { x: -0.1 * m, z: -2.95 + 0.6, h: 0.02, heading: Math.PI, floor: true });
+  add('tikar', around(-0.1 * m, -2.95, 1.2, 0.85, y0 - 0.05, y0 + 0.1), { x: -0.1 * m, z: -2.95 + 0.78, h: 0.02, heading: Math.PI, floor: true });
   const [lx, ly, lz] = lampPosition(P);
   add('lampu', around(lx, lz, 0.18, 0.18, ly - 0.2, wallTop + 0.05));
   add('tirai', around((pt.halfOpening + 0.45) * m, pt.z + 0.13, 0.6, 0.2, wallTop - 2.2, wallTop));
@@ -107,31 +107,19 @@ function visibleChain(o) {
   return true;
 }
 
-export function createPicker({ camera, dom, getTargets, getMainHouse, getSpots = () => [], onPick }) {
+export function createPicker({ camera, dom, getTargets, getMainHouse, getSpots = () => [], onPick, onFocus = () => {} }) {
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
 
-  // gold outline around the selection, drawn on top of everything
-  const outline = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
-    new THREE.LineBasicMaterial({ color: 0xf2c14e, depthTest: false, transparent: true, opacity: 0.95 }),
-  );
-  outline.matrixAutoUpdate = false;
-  outline.renderOrder = 999;
-  outline.frustumCulled = false;
-  outline.visible = false;
-
-  /** Show the outline around a box given in the space of `frame` (or world). */
-  function highlight(b, frame = null) {
-    if (!b) {
-      outline.visible = false;
-      return;
+  /** Focus the camera on a box given in the space of `frame` (or world); null ends the focus. */
+  function highlight(b, frame = null, view = null) {
+    if (!b) return onFocus(null, view);
+    const wb = b.clone();
+    if (frame) {
+      frame.updateWorldMatrix(true, false);
+      wb.applyMatrix4(frame.matrixWorld);
     }
-    const c = b.getCenter(new THREE.Vector3());
-    const s = b.getSize(new THREE.Vector3()).max(new THREE.Vector3(0.05, 0.05, 0.05));
-    outline.matrix.compose(c, new THREE.Quaternion(), s);
-    if (frame) outline.matrix.premultiply(frame.matrixWorld);
-    outline.visible = true;
+    onFocus(wb, view);
   }
 
   function classify(hit) {
@@ -196,13 +184,13 @@ export function createPicker({ camera, dom, getTargets, getMainHouse, getSpots =
     if (moved < 6) pickAt(e.clientX, e.clientY);
   });
 
-  /** Select a component of the main house by key (from the panel). */
-  function select(key) {
+  /** Select a component of the main house by key (from the panel), optionally seen from a named view. */
+  function select(key, view = null) {
     const house = getMainHouse();
     if (!house) return;
     const P = house.userData.params;
     const b = unionOf(house.userData.partBoxes, key) ?? unionOf(interiorBoxes(P), key);
-    highlight(b, house);
+    highlight(b, house, view);
     const extra = key === 'tanduk' ? `Rumah ini memasang ${P.horns.pairs} pasang tanduk.` : null;
     onPick({ key, box: b, frame: house, extra });
   }
@@ -216,7 +204,7 @@ export function createPicker({ camera, dom, getTargets, getMainHouse, getSpots =
     return hits.length ? classify(hits[0]) : null;
   }
 
-  return { outline, select, highlight, probe, clear: () => highlight(null) };
+  return { select, highlight, probe, clear: () => highlight(null) };
 }
 
 /** Bounding boxes of the named parts, in house space. Call before merging. */

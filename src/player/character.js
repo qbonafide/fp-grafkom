@@ -167,6 +167,12 @@ function buildHand(parent, M, side) {
 }
 
 // --- Character ---
+// leg chain (m): hip joint -> knee -> ankle, ankle -> sole
+const THIGH = 0.41;
+const ANKLE = 0.395;
+const SOLE = 0.064;
+const HIP_JOINT = 0.04; // leg joint below the hips group
+
 export function createCharacter() {
   const M = {
     skin: mat({ color: 0x8c5b3b, roughness: 0.58 }),
@@ -200,18 +206,24 @@ export function createCharacter() {
   const legs = [];
   for (const side of [-1, 1]) {
     const leg = new THREE.Group();
-    leg.position.set(side * 0.092, -0.04, 0);
+    leg.position.set(side * 0.092, -HIP_JOINT, 0);
     hips.add(leg);
     add(leg, lathe([[0.04, 0.0], [0.04, 0.085], [-0.15, 0.083], [-0.36, 0.072], [-0.42, 0.07]], 16), M.pants);
     const knee = new THREE.Group();
-    knee.position.y = -0.41;
+    knee.position.y = -THIGH;
     leg.add(knee);
     add(knee, lathe([[0.03, 0.07], [-0.11, 0.074], [-0.13, 0.0]], 16), M.pants);
+    // knee joint fills the gap between the open pant tubes when the knee bends
+    add(knee, new THREE.SphereGeometry(0.072, 16, 12), M.pants);
     add(knee, hanging(0.05, 0.36, 12), M.skin);
-    add(knee, new THREE.SphereGeometry(0.042, 10, 8), M.skin, 0, -0.395, 0.01);
-    add(knee, new RoundedBoxGeometry(0.08, 0.05, 0.19, 2, 0.02), M.skin, 0, -0.415, 0.045);
-    add(knee, new RoundedBoxGeometry(0.1, 0.022, 0.24, 1, 0.008), M.sandal, 0, -0.448, 0.045);
-    legs.push({ leg, knee, side });
+    add(knee, new THREE.SphereGeometry(0.042, 10, 8), M.skin, 0, -ANKLE, 0.01);
+    // ankle joint keeps the foot flat on the floor when seated
+    const ankle = new THREE.Group();
+    ankle.position.set(0, -ANKLE, 0.01);
+    knee.add(ankle);
+    add(ankle, new RoundedBoxGeometry(0.08, 0.05, 0.19, 2, 0.02), M.skin, 0, -0.02, 0.035);
+    add(ankle, new RoundedBoxGeometry(0.1, 0.022, 0.24, 1, 0.008), M.sandal, 0, -0.053, 0.035);
+    legs.push({ leg, knee, ankle, side });
   }
 
   // torso
@@ -323,6 +335,25 @@ function spring(s, target, dt, k = 85, damp = 11) {
   return s[0];
 }
 
+/**
+ * Seated leg angles (feet on the floor at y = 0, hip joint at height hj):
+ * two-bone IK puts the ankle at distance d in front of the hip joint, knee up.
+ * Returns rotation.x for leg, knee and ankle.
+ */
+function seatedLeg(hj, d) {
+  const toRot = (up) => -(Math.PI / 2 + up); // angle above horizontal -> rotation.x
+  const ay = SOLE + 0.004;
+  const D = Math.min(Math.hypot(d, hj - ay), THIGH + ANKLE - 1e-3);
+  const phi = Math.atan2(ay - hj, d);
+  const cosA = (THIGH * THIGH + D * D - ANKLE * ANKLE) / (2 * THIGH * D);
+  // high seats: thigh stays almost level and the feet hang
+  const thigh = Math.max(-0.12, phi + Math.acos(Math.max(-1, Math.min(1, cosA))));
+  const kx = THIGH * Math.cos(thigh);
+  const ky = hj + THIGH * Math.sin(thigh);
+  const shin = Math.max(-Math.PI / 2, Math.atan2(ay - ky, d - kx));
+  return [toRot(thigh), thigh - shin, Math.PI / 2 + shin]; // ankle: sole level with the floor
+}
+
 /** Animate legs, arms and body from speed and airborne state. */
 export function animateCharacter(ch, dt, speed, airborne, t, seat = null) {
   const u = ch.userData;
@@ -332,6 +363,10 @@ export function animateCharacter(ch, dt, speed, airborne, t, seat = null) {
   const sw8 = u.sitW;
   const st = u.lastSeat;
   const onFloor = st?.floor;
+  // hips rest on the seat (pelvis bottom 0.16 below the hips; soft seats give a little)
+  const hipsY = st ? st.h + (onFloor ? 0.14 : 0.16) : 0.92;
+  // on a mat the feet stay close (knees up); on furniture a little in front of the knees
+  const footD = st && st.h < 0.12 ? 0.36 : THIGH + 0.12;
   const walk = Math.min(1, speed / 3.2); // 0 idle .. 1 walk
   const run = Math.max(0, Math.min(1, (speed - 3.6) / 2.8)); // 0 walk .. 1 run
   u.phase += dt * (3.6 + speed * 1.75);
@@ -340,14 +375,14 @@ export function animateCharacter(ch, dt, speed, airborne, t, seat = null) {
   const f = dt * 12;
 
   const legAmp = airborne ? 0 : 0.38 * walk + 0.32 * run;
-  u.legs.forEach(({ leg, knee }, i) => {
+  u.legs.forEach(({ leg, knee, ankle }, i) => {
     const s = i === 0 ? sw : -sw;
     const hip = airborne ? -0.5 + i * 0.3 : s * legAmp;
     const kn = airborne ? 0.95 - i * 0.3 : Math.max(0, -Math.cos(u.phase + (i ? Math.PI : 0))) * (legAmp * 1.4 + run * 0.6) + 0.04;
-    const sitHip = onFloor ? -1.42 : -1.5;
-    const sitKnee = onFloor ? (i ? 0.25 : 0.7) : 1.45 + (i ? -0.1 : 0.05);
+    const [sitHip, sitKnee, sitAnkle] = st ? seatedLeg(hipsY - HIP_JOINT, footD) : [0, 0, 0];
     leg.rotation.x = lerp(leg.rotation.x, hip + (sitHip - hip) * sw8, f);
     knee.rotation.x = lerp(knee.rotation.x, kn + (sitKnee - kn) * sw8, f);
+    ankle.rotation.x = lerp(ankle.rotation.x, sitAnkle * sw8, f);
   });
 
   // arms: straight at the sides, swinging from the shoulder opposite to the legs
@@ -376,8 +411,8 @@ export function animateCharacter(ch, dt, speed, airborne, t, seat = null) {
   // body: bob, breathing, lean when running
   const bob = airborne ? 0 : Math.abs(Math.cos(u.phase)) * (0.04 * walk + 0.03 * run);
   const breathe = Math.sin(t * 1.8) * 0.007 * (1 - walk);
-  // hips drop onto the seat (hip joint 0.92 above the feet when standing)
-  const sitY = st ? st.h + (onFloor ? 0.1 : 0.08) - 0.92 : 0;
+  // hips drop onto the seat (0.92 above the feet when standing)
+  const sitY = hipsY - 0.92;
   u.body.position.y = lerp(u.body.position.y, bob + breathe + sitY * sw8, f);
   u.torso.rotation.x = lerp(u.torso.rotation.x, 0.04 * walk + 0.16 * run + (onFloor ? -0.12 : 0.05) * sw8, f * 0.5);
   u.torso.rotation.y = lerp(u.torso.rotation.y, sw * 0.08 * walk, f);

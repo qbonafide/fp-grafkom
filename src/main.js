@@ -22,6 +22,8 @@ import { ThirdPerson, pushOutOfBoxes } from './player/thirdPerson.js';
 import { createStreetLamps } from './village/lamps.js';
 import { createPicker } from './info/picker.js';
 import { createInspector } from './info/inspect.js';
+import { createFocus } from './info/focus.js';
+import { createMusic } from './audio/music.js';
 
 // Startup timings (window.__tongkonan.timings)
 const T0 = performance.now();
@@ -104,6 +106,9 @@ if (!STUDIO) {
   player.character.traverse((o) => o.isMesh && environment.setupMaterials(o));
   player.enable();
 }
+
+// camera flies to selected objects instead of outlining them
+const focus = createFocus({ camera, controls, player, onFov: () => environment.onResize() });
 
 // --- Village (built incrementally), vegetation, props ---
 let village = null;
@@ -207,6 +212,7 @@ function precompile(object) {
 // 'third' = third person (default), 'first' = first person, 'orbit' = free orbit + presets
 const camMode = { value: player ? 'third' : 'orbit', onChange: null };
 function setMode(m) {
+  focus.cancel();
   if (!player) m = 'orbit';
   camMode.value = m;
   if (m === 'orbit') {
@@ -226,6 +232,7 @@ function setMode(m) {
 function setView(name, keepMode = false) {
   const v = CAMERA.views[name];
   if (!v) return false;
+  if (!keepMode) focus.cancel();
   if (!keepMode && camMode.value !== 'orbit') {
     player.disable();
     camMode.value = 'orbit';
@@ -274,10 +281,21 @@ const picker = createPicker({
     ...(vegetation?.children.filter((o) => TREE_NAMES.has(o.name)) ?? []),
   ].filter(Boolean),
   onPick: (res) => ui.showInfo(res),
+  onFocus: (box, view) => {
+    if (view && CAMERA.views[view]) focus.toView(CAMERA.views[view]);
+    else if (box) focus.toBox(box);
+    else focus.back();
+  },
 });
-scene.add(picker.outline);
 
-const ui = setupUI({ camera, controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player, picker });
+const music = createMusic(); // background music, starts on the first click or key
+const ui = setupUI({ camera, controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player, picker, music });
+// Esc ends the focus and clears the info card
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape') return;
+  picker.clear();
+  ui.showInfo(null);
+});
 
 // --- Walk up to an object: F shows its information, E sits on seats ---
 const inspector = player
@@ -311,13 +329,17 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
   wind.uTime.value += dt;
-  player?.update(dt);
+  focus.update(dt);
+  const paused = focus.holdsPlayer; // the player waits while the camera looks at something
+  if (!paused) player?.update(dt);
   controls.update();
-  player?.afterControls(dt);
-  inspector?.update(dt);
+  if (!paused) {
+    player?.afterControls(dt);
+    inspector?.update(dt);
+  }
   // orbit: the free camera may not end up inside walls or roofs either
-  if (camMode.value === 'orbit' && player) pushOutOfBoxes(player.boxes, controls.target, camera.position, 0.25);
-  interiors.update(dt, player?.active ? player.pos : camera.position, player);
+  if (camMode.value === 'orbit' && player && !focus.flying) pushOutOfBoxes(player.boxes, controls.target, camera.position, 0.25);
+  interiors.update(dt, player?.active && !paused ? player.pos : camera.position, player);
   environment.update(dt);
   aoCamera.position.copy(camera.position);
   aoCamera.quaternion.copy(camera.quaternion);
@@ -363,4 +385,4 @@ window.addEventListener('beforeunload', () => {
 
 // Debug handle (also used by dev/shoot.mjs)
 mark('mainJsEnd');
-window.__tongkonan = { timings, scene, camera, renderer, controls, tongkonan, environment, setView, rebuild, composer, gtao, bloom, village, vegetation, setQuality, player, setMode, interiors, picker, lamps, camMode, inspector };
+window.__tongkonan = { timings, scene, camera, renderer, controls, tongkonan, environment, setView, rebuild, composer, gtao, bloom, village, vegetation, setQuality, player, setMode, interiors, picker, lamps, camMode, inspector, focus, music };

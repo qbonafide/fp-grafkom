@@ -217,10 +217,16 @@ dan dapat dilihat lewat `dev/reference-viewer.html`.
 Foto di folder `reference/` dipakai sebagai acuan visual bentuk, proporsi, warna, dan
 motif ukiran. Semua geometri dan tekstur pada hasil akhir dibuat sendiri secara prosedural.
 
+### Musik latar
+
+> "Bamboo Wind Serenity" oleh **Djovan**, Pixabay
+> (Pixabay Content License, bebas dipakai tanpa atribusi wajib).
+> File: `reference/djovan-bamboo-wind-serenity-497194.mp3`
+
 ### Catatan
 
-Seluruh model akhir dibangun dari kode. Tidak ada `GLTFLoader` atau aset eksternal apa pun
-di dalam `src/`.
+Seluruh model akhir dibangun dari kode. Tidak ada `GLTFLoader` atau model/tekstur eksternal
+di dalam `src/`. Satu-satunya aset luar adalah musik latar di atas.
 
 
 ANOTHER REFERNCE:

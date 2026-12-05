@@ -9,7 +9,7 @@ const HINTS = {
 };
 
 /** Wires the side panel and the control dock to the scene. Returns { showInfo }. */
-export function setupUI({ controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player, picker }) {
+export function setupUI({ controls, environment, renderer, scene, setView, setQuality, quality, setMode, camMode, player, picker, music }) {
   // --- Display ---
   $('ctl-shadow')?.addEventListener('change', (e) => {
     const on = e.target.checked;
@@ -24,6 +24,12 @@ export function setupUI({ controls, environment, renderer, scene, setView, setQu
     controls.autoRotate = e.target.checked;
     controls.autoRotateSpeed = 0.55;
   });
+
+  const musicBox = $('ctl-music');
+  if (musicBox && music) {
+    musicBox.checked = music.enabled;
+    musicBox.addEventListener('change', (e) => music.setEnabled(e.target.checked));
+  }
 
   // --- Sun and time of day ---
   const sunEl = $('ctl-sun');
@@ -96,11 +102,7 @@ export function setupUI({ controls, environment, renderer, scene, setView, setQu
     li.querySelector('.name').textContent = it.title;
     li.querySelector('.local').textContent = it.local && !it.local.includes(' ') ? it.local : '';
     li.querySelector('button').addEventListener('click', () => {
-      if (c.view) {
-        setView(c.view);
-        if (viewSel) viewSel.value = c.view;
-      }
-      picker?.select(c.key);
+      picker?.select(c.key, c.view); // the camera flies to the component
       // the longer notes sit under the list: bring the card into view
       $('info').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
