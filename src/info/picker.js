@@ -11,7 +11,7 @@ import { lampPosition } from '../house/parts/interior.js';
  */
 
 const VEGETATION = { bambu: 'bambu', daunBambu: 'bambu', pisang: 'pisang', daunPisang: 'pisang', palem: 'palem', pelepah: 'palem', batangPohon: 'pohon', tajuk: 'pohon' };
-const FURNITURE = { shelf: 'rakTanaman', bed: 'kasur', wardrobe: 'lemari', chest: 'laci', bench: 'bangku', stand: 'rakPajang', table: 'meja', stool: 'dingklik', jarA: 'tempayan', jarB: 'tempayan', basket: 'keranjang' };
+const FURNITURE = { shelf: 'rakTanaman', bed: 'kasur', wardrobe: 'lemari', chest: 'laci', bench: 'bangku', stand: 'rakPajang', table: 'meja', stool: 'dingklik', stool2: 'dingklik', jarA: 'tempayan', jarB: 'tempayan', basket: 'keranjang' };
 
 const box = (x0, x1, y0, y1, z0, z1) => new THREE.Box3(new THREE.Vector3(Math.min(x0, x1), y0, Math.min(z0, z1)), new THREE.Vector3(Math.max(x0, x1), y1, Math.max(z0, z1)));
 const around = (x, z, hx, hz, y0, y1) => box(x - hx, x + hx, y0, y1, z - hz, z + hz);
@@ -19,18 +19,19 @@ const around = (x, z, hx, hz, y0, y1) => box(x - hx, x + hx, y0, y1, z - hz, z +
 /** Interior objects as boxes in house space (cached per parameter set). */
 const interiorCache = new Map();
 export function interiorBoxes(P) {
-  const key = JSON.stringify([P.body, P.stair, P.openings]);
+  const key = JSON.stringify([P.body, P.stair, P.openings, P.interior]);
   if (interiorCache.has(key)) return interiorCache.get(key);
   const L = interiorLayout(P);
   const { halfLength: hl, halfWidth: hw, wallTop } = P.derived;
-  const { m, ix, iz, floor: y0, partition: pt } = L;
+  const { floor: y0, partition: pt, decor: D } = L;
   const out = [];
   const add = (k, b, seat = null) => out.push({ key: k, box: b, seat });
   // seat: where to sit (house space) and which way to face; h = seat height above the floor
-  const { bench: B, stool: S, bed: BD, table: TB } = L.furniture;
+  const { bench: B, stool: S, stool2: S2, bed: BD, table: TB } = L.furniture;
   const seats = {
-    bench: { x: B.x, z: B.z - 0.04, h: 0.46, heading: Math.PI },
+    bench: { x: B.x, z: B.z - (B.face ?? 1) * 0.04, h: 0.46, heading: (B.face ?? 1) > 0 ? Math.PI : 0 },
     stool: { x: S.x, z: S.z, h: S.h, heading: Math.atan2(TB.x - S.x, 0) },
+    ...(S2 && { stool2: { x: S2.x, z: S2.z, h: S2.h, heading: Math.atan2(TB.x - S2.x, 0) } }),
     bed: { x: BD.x, z: BD.z - BD.hz + 0.32, h: BD.h, heading: Math.PI, floor: BD.h < 0.32 },
   };
 
@@ -50,23 +51,25 @@ export function interiorBoxes(P) {
   const bh = bed.h - 0.05;
   for (const s of [-1, 1]) add('bantal', around(bed.x + s * 0.4, bed.z + bed.hz - 0.26, 0.34, 0.22, y0 + bh, y0 + bh + 0.24));
   const sTop = y0 + shelf.h;
-  for (const [px, size] of [[2.25, 1.1], [-2.25, 1.3], [0, 0.6]]) add('potTanaman', around(px, shelf.z, 0.3 * size + 0.1, 0.25, sTop, sTop + 0.65 * size));
+  for (const [px, size] of D.plants) add('potTanaman', around(px, shelf.z, 0.3 * size + 0.1, 0.25, sTop, sTop + 0.65 * size));
   const tTop = y0 + T.h;
-  add('mangkuk', around(T.x - 0.12 * m, T.z - 0.3, 0.13, 0.13, tTop, tTop + 0.1));
-  add('mangkuk', around(T.x - 0.05 * m, T.z + 0.4, 0.13, 0.13, tTop, tTop + 0.1));
+  add('mangkuk', around(T.x - 0.12 * L.m, T.z - 0.3, 0.13, 0.13, tTop, tTop + 0.1));
+  add('mangkuk', around(T.x - 0.05 * L.m, T.z + 0.4, 0.13, 0.13, tTop, tTop + 0.1));
   add('ketel', around(T.x, T.z + 0.02, 0.13, 0.13, tTop, tTop + 0.23));
-  add('nampan', around(-0.1 * m, -2.95, 0.28, 0.28, y0, y0 + 0.11));
+  const mm = D.mainMat;
+  add('nampan', around(mm.x, mm.z, 0.28, 0.28, y0, y0 + 0.11));
   add('guciKecil', around(stand.x, stand.z, 0.14, 0.14, y0 + 0.63, y0 + 0.95));
 
-  const rugZ = iz - L.furniture.shelf.hz * 2 - 0.02 - 1.25;
-  add('karpet', around(0, rugZ, 1.68, 1.27, y0 - 0.05, y0 + 0.04));
-  add('tikar', around(-0.85 * m, 1.35, 0.9, 0.55, y0 - 0.05, y0 + 0.05), { x: -0.85 * m, z: 1.35, h: 0.02, heading: (m * Math.PI) / 2, floor: true });
-  add('tikar', around(-0.1 * m, -2.95, 1.2, 0.85, y0 - 0.05, y0 + 0.1), { x: -0.1 * m, z: -2.95 + 0.78, h: 0.02, heading: Math.PI, floor: true });
+  const { rug, bedMat: bm } = D;
+  add('karpet', around(rug.x, rug.z, rug.w / 2 + 0.13, rug.d / 2 + 0.02, y0 - 0.05, y0 + 0.04));
+  // sit facing into the room (away from the nearer side wall)
+  add('tikar', around(bm.x, bm.z, bm.w / 2 + 0.03, bm.d / 2 + 0.05, y0 - 0.05, y0 + 0.05), { x: bm.x, z: bm.z, h: 0.02, heading: (bm.x < 0 ? 1 : -1) * (Math.PI / 2), floor: true });
+  add('tikar', around(mm.x, mm.z, mm.w / 2 + 0.05, mm.d / 2 + 0.05, y0 - 0.05, y0 + 0.1), { x: mm.x, z: mm.z + mm.d / 2 - 0.02, h: 0.02, heading: Math.PI, floor: true });
   const [lx, ly, lz] = lampPosition(P);
   add('lampu', around(lx, lz, 0.18, 0.18, ly - 0.2, wallTop + 0.05));
-  add('tirai', around((pt.halfOpening + 0.45) * m, pt.z + 0.13, 0.6, 0.2, wallTop - 2.2, wallTop));
-  add('gantungan', around(-ix * m, 3.55, 0.12, 0.42, y0 + 1.6, y0 + 2.45));
-  add('sekat', around(0, pt.z, ix, 0.1, y0 - 0.05, wallTop));
+  add('tirai', around(D.curtainX, pt.z + 0.13, 0.6, 0.2, wallTop - 2.2, wallTop));
+  add('gantungan', around(D.rack.x, D.rack.z, 0.12, 0.42, y0 + 1.6, y0 + 2.45));
+  add('sekat', around(0, pt.z, L.ix, 0.1, y0 - 0.05, wallTop));
   add('rangkaAtap', box(-hw, hw, wallTop - 0.1, 20, -hl, hl));
   add('kamar', box(-hw, hw, y0 - 0.2, wallTop, pt.z, hl));
   add('sali', box(-hw, hw, y0 - 0.2, wallTop, -hl, pt.z));

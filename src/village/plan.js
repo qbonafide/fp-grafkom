@@ -10,11 +10,11 @@ export const ROW_GAP = 30; // row center to row center
 export const STREET = { z: ROW_GAP / 2, width: 6, x0: -40, x1: 40 };
 
 export const HOUSES = [
-  { x: -ROW_SPACING, z: 0, rotY: 0, params: { seed: 11, variant: 1, roofAge: 0.7, horns: { pairs: 7 } } },
-  { x: 0, z: 0, rotY: 0, main: true, params: { seed: 1 } },
-  { x: ROW_SPACING, z: 0, rotY: 0, params: { seed: 25, variant: 2, roofAge: 0.35, horns: { pairs: 9 } } },
-  { x: -ROW_SPACING / 2, z: ROW_GAP, rotY: Math.PI, params: { seed: 39, variant: 3, roofAge: 0.55, horns: { pairs: 5 } } },
-  { x: ROW_SPACING / 2, z: ROW_GAP, rotY: Math.PI, params: { seed: 53, variant: 0, roofAge: 0.85, horns: { pairs: 12 } } },
+  { x: -ROW_SPACING, z: 0, rotY: 0, params: { seed: 11, variant: 1, interior: [1, 2], roofAge: 0.7, horns: { pairs: 7 } } },
+  { x: 0, z: 0, rotY: 0, main: true, params: { seed: 1, interior: [0, 0] } },
+  { x: ROW_SPACING, z: 0, rotY: 0, params: { seed: 25, variant: 2, interior: [2, 3], roofAge: 0.35, horns: { pairs: 9 } } },
+  { x: -ROW_SPACING / 2, z: ROW_GAP, rotY: Math.PI, params: { seed: 39, variant: 3, interior: [3, 1], roofAge: 0.55, horns: { pairs: 5 } } },
+  { x: ROW_SPACING / 2, z: ROW_GAP, rotY: Math.PI, params: { seed: 53, variant: 0, interior: [1, 3], roofAge: 0.85, horns: { pairs: 12 } } },
 ].map((h) => ({ kind: 'house', ...h, params: { scale: HOUSE_SCALE, ...h.params } }));
 
 /** Local house point (lx, lz) -> world (x, z). */

@@ -383,16 +383,14 @@ function addRack(g, M, x, y, z) {
 }
 
 function addBed(g, L, M) {
-  const { m, floor: y0, iz } = L;
-  const { bed, shelf } = L.furniture;
+  const { floor: y0 } = L;
+  const { bed } = L.furniture;
+  const { rug, bedMat: mat } = L.decor;
 
-  // rug with fringes, and a woven mat overlapping its edge
-  const rugW = 3.1;
-  const rugD = 2.5;
-  const rugZ = iz - shelf.hz * 2 - 0.02 - rugD / 2;
-  g.add(floorSheet(rugW, rugD, M.rug, 0, y0 + 0.008, rugZ));
-  g.add(mesh(fringeGeometry(rugW, rugD, 0.17, 4), M.fringe, 0, y0 + 0.008, rugZ));
-  g.add(floorSheet(1.75, 1.0, M.mat, -0.85 * m, y0 + 0.016, 1.35, 0.03, [1.75, 1]));
+  // rug with fringes, and a woven mat near the door of the room
+  g.add(floorSheet(rug.w, rug.d, M.rug, rug.x, y0 + 0.008, rug.z));
+  g.add(mesh(fringeGeometry(rug.w, rug.d, 0.17, 4), M.fringe, rug.x, y0 + 0.008, rug.z));
+  g.add(floorSheet(mat.w, mat.d, M.mat, mat.x, y0 + 0.016, mat.z, 0.03, [mat.w, mat.d]));
 
   const bh = bed.h - 0.05; // the quilt adds the rest
   const head = bed.z + bed.hz;
@@ -412,10 +410,8 @@ function addShelf(g, L, M) {
   const w = (ix * 2) / n;
   const h = shelf.h - 0.18;
   for (let i = 0; i < n; i++) g.add(box(w - 0.008, h, 0.025, i % 2 ? M.plank : M.furniture, -ix + w * (i + 0.5), y0 + h / 2, front + 0.03));
-  addPlant(g, M, 2.25, top, shelf.z, 1.1, 9, 41);
-  addPlant(g, M, -2.25, top, shelf.z, 1.3, 13, 42);
-  addPlant(g, M, 0, top, shelf.z + 0.03, 0.6, 7, 43);
-  g.add(box(0.3, 0.025, 0.2, M.metal, -0.5, top + 0.0125, shelf.z));
+  for (const [x, size, leaves, seed] of L.decor.plants) addPlant(g, M, x, top, shelf.z + (size < 0.8 ? 0.03 : 0), size, leaves, seed);
+  g.add(box(0.3, 0.025, 0.2, M.metal, L.decor.shelfTray, top + 0.0125, shelf.z));
 }
 
 /** Wardrobe body: open box with a shelf, folded cloth and hanging clothes. */
@@ -488,14 +484,14 @@ function addChest(g, L, M) {
 }
 
 function addBedroom(g, L, P, M) {
-  const { m, ix, floor: y0, partition: pt } = L;
+  const { m, floor: y0, partition: pt, decor } = L;
   addBed(g, L, M);
   addShelf(g, L, M);
   addWardrobe(g, L, M);
   addChest(g, L, M);
   // curtain tied beside the opening, on the bedroom side
-  g.add(mesh(curtainGeometry(1, 2.1, m), M.linen, (pt.halfOpening + 0.45) * m, P.derived.wallTop - 0.04, pt.z + 0.13));
-  addRack(g, M, -(ix - 0.01) * m, y0 + 2.0, 3.55);
+  g.add(mesh(curtainGeometry(1, 2.1, m), M.linen, decor.curtainX, P.derived.wallTop - 0.04, pt.z + 0.13));
+  addRack(g, M, decor.rack.x, y0 + 2.0, decor.rack.z);
 }
 
 // --- Main room ---
@@ -505,34 +501,37 @@ function addLegs(g, mat, size, y0, y1, x, z, dx, dz) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(column(size, y0, y1, mat, x + sx * dx, z + sz * dz));
 }
 
-/** Bench with a red cushion, its back against the partition. */
+/** Bench with a red cushion, its back against a wall (face: +1 back toward +z). */
 function addBench(g, L, M) {
   const y0 = L.floor;
-  const { x, z, hx, hz } = L.furniture.bench;
+  const { x, z, hx, hz, face = 1 } = L.furniture.bench;
   const seat = 0.38;
-  const zBack = z + hz - 0.03;
+  const zBack = z + face * (hz - 0.03);
   g.add(box(hx * 2, 0.04, hz * 2, M.furniture, x, y0 + seat, z));
   for (const s of [-1, 1]) {
     const px = x + s * (hx - 0.04);
-    g.add(column(0.06, y0, y0 + 0.62, M.furniture, px, z - hz + 0.04));
+    g.add(column(0.06, y0, y0 + 0.62, M.furniture, px, z - face * (hz - 0.04)));
     g.add(column(0.06, y0, y0 + 0.95, M.furniture, px, zBack));
     g.add(box(0.07, 0.04, hz * 2, M.furniture, px, y0 + 0.62, z));
   }
   for (const h of [0.6, 0.75, 0.9]) g.add(box(hx * 2, 0.07, 0.03, M.furniture, x, y0 + h, zBack));
-  addPillow(g, M.cushion, [hx * 2 - 0.16, 0.13, hz * 2 - 0.06], [x, y0 + seat + 0.08, z - 0.02]);
-  g.add(mesh(new THREE.CapsuleGeometry(0.1, hx * 2 - 0.42, 6, 16).rotateZ(Math.PI / 2), M.cushion, x, y0 + seat + 0.22, z + 0.12));
+  addPillow(g, M.cushion, [hx * 2 - 0.16, 0.13, hz * 2 - 0.06], [x, y0 + seat + 0.08, z - face * 0.02]);
+  g.add(mesh(new THREE.CapsuleGeometry(0.1, hx * 2 - 0.42, 6, 16).rotateZ(Math.PI / 2), M.cushion, x, y0 + seat + 0.22, z + face * 0.12));
 }
 
 function addTable(g, L, M) {
   const { floor: y0, m } = L;
-  const { table: T, stool: S } = L.furniture;
+  const { table: T, stool, stool2 } = L.furniture;
   const top = y0 + T.h;
   g.add(box(T.hx * 2, 0.045, T.hz * 2, M.furniture, T.x, top - 0.0225, T.z));
   addLegs(g, M.plank, 0.065, y0, top - 0.04, T.x, T.z, T.hx - 0.07, T.hz - 0.08);
   for (const s of [-1, 1]) g.add(box(0.03, 0.1, T.hz * 2 - 0.16, M.plank, T.x + s * (T.hx - 0.07), top - 0.1, T.z));
 
-  g.add(box(S.hx * 2, 0.04, S.hz * 2, M.furniture, S.x, y0 + S.h - 0.02, S.z));
-  addLegs(g, M.plank, 0.045, y0, y0 + S.h - 0.03, S.x, S.z, 0.13, 0.13);
+  for (const S of [stool, stool2]) {
+    if (!S) continue;
+    g.add(box(S.hx * 2, 0.04, S.hz * 2, M.furniture, S.x, y0 + S.h - 0.02, S.z));
+    addLegs(g, M.plank, 0.045, y0, y0 + S.h - 0.03, S.x, S.z, 0.13, 0.13);
+  }
 
   const bowl = lathe([[0, 0], [0.05, 0], [0.055, 0.015], [0.1, 0.06], [0.12, 0.09], [0.112, 0.09], [0.09, 0.055], [0, 0.02]]);
   const kettle = lathe([[0, 0], [0.1, 0], [0.12, 0.06], [0.1, 0.15], [0.04, 0.18], [0.04, 0.2], [0, 0.22]]);
@@ -568,7 +567,7 @@ function addLamp(g, P, M) {
 }
 
 function addMainRoom(g, L, P, M) {
-  const { floor: y0, m } = L;
+  const { floor: y0 } = L;
   const { jarA, jarB, basket } = L.furniture;
   addBench(g, L, M);
   addStand(g, L, M);
@@ -576,9 +575,8 @@ function addMainRoom(g, L, P, M) {
   addLamp(g, P, M);
 
   // sitting mat with a small tray
-  const mx = -0.1 * m;
-  const mz = -2.95;
-  g.add(floorSheet(2.3, 1.6, M.mat, mx, y0 + 0.008, mz, -0.04, [2.3, 1.6]));
+  const { x: mx, z: mz, rot, w: mw, d: md } = L.decor.mainMat;
+  g.add(floorSheet(mw, md, M.mat, mx, y0 + 0.008, mz, rot, [mw, md]));
   g.add(mesh(lathe([[0, 0], [0.24, 0], [0.27, 0.035], [0.255, 0.035], [0.235, 0.012], [0, 0.012]], 28), M.rattan, mx, y0 + 0.01, mz));
   const cup = lathe([[0, 0], [0.03, 0], [0.04, 0.07], [0.035, 0.07], [0.028, 0.01], [0, 0.01]], 14);
   for (const a of [0.3, 2.4, 4.4]) g.add(mesh(cup, M.pot, mx + Math.cos(a) * 0.13, y0 + 0.024, mz + Math.sin(a) * 0.13));
@@ -597,7 +595,7 @@ function addMainRoom(g, L, P, M) {
 const built = new Map();
 
 export function createInterior(P, underside) {
-  const key = JSON.stringify([P.body, P.roof, P.openings, P.stair]);
+  const key = JSON.stringify([P.body, P.roof, P.openings, P.stair, P.interior]);
   if (!built.has(key)) {
     const M = getInteriorMaterials();
     const L = interiorLayout(P);

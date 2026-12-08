@@ -6,6 +6,7 @@ export const DEFAULT_HOUSE = {
   seed: 1,
   scale: 1.12, // uniform scale of the whole house
   variant: 0, // carving layout (0..3)
+  interior: [0, 0], // furniture arrangement: [bedroom, main room] (see interiorPlan.js)
   roofAge: 0.5, // 0 = new roof, 1 = old and mossy
   low: false, // low-detail version for LOD
 
